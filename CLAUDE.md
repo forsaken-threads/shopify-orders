@@ -16,7 +16,7 @@ framework), composer for the one vendored dep (`phpmailer`).
 
 ## Always check at session start
 
-- **The board** — `torpedo ~/Boards/ForsakenThreads/cent-notes` tracks
+- **The board** — `ballast ~/Boards/ForsakenThreads/cent-notes` tracks
   everything outstanding for this repo.  It lives outside the repo, so it
   never shows up in `git status`; consult it before suggesting new work.
   It carries only what has not shipped — `app/changelog.php` stays
