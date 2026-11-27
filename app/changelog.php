@@ -18,6 +18,20 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.36.0',
+        'date'    => '2026-11-26',
+        'title'   => 'Bring product photos to one standard',
+        'notes'   => [
+            'Admins have a new Product photos page, in the menu under your name.  It puts each product\'s photos in the standard order: the bottle with the three sample bottles inset, then the samples picture, then the bottle on its own.',
+            'To do lists the products that still have only their own photo and the samples picture, live ones first and drafts after.  Each shows its photo now beside the composite the page would make from it.  Select the ones that look right, or Select all on this page, and press Standardize selected.',
+            'Keep the page open while it works.  It shows how many are done, and a product that fails says why on its tile and stays on To do, so pressing Standardize again picks up where it stopped.',
+            'Needs a look has the rest, such as products already done by hand.  Accept as is keeps photo 1 and puts the samples picture second.  When photo 2 is a product\'s own copy of the samples picture, tick the box under it and accepting takes that copy off the product.  The page ticks the box itself when photo 2 matches the samples picture.',
+            'Skip any product that looks wrong, giving a reason.  It waits on the Skipped tab until you unskip it.',
+            'Nothing is deleted.  The photo a composite is made from stays as photo 3, and any other photos stay after it.  Bundles, and products still showing PHOTO COMING SOON, are not listed.',
+            'Deploy: run php scripts/migrate.php.  In Shopify, add the write_products and write_files scopes to the app\'s configuration, release that as a new version and install it on the store, then visit /install.php as root.  Then run sudo scripts/publish-artifacts.sh on carmarthen for the larger upload limit.',
+        ],
+    ],
+    [
         'version' => '1.35.0',
         'date'    => '2026-11-03',
         'title'   => 'Change the times of your own shifts',
