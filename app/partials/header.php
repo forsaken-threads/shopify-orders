@@ -1123,6 +1123,9 @@ function toggleAccordion(cardId) {
         <?php if (userCan($navUser, 'manage_users')): ?>
             <a href="users.php" role="menuitem">Users</a>
         <?php endif; ?>
+        <?php if (userCan($navUser, 'product_photos')): ?>
+            <a href="photos.php" role="menuitem">Product photos</a>
+        <?php endif; ?>
         <?php if (userCan($navUser, 'tools')): ?>
             <a href="tools.php" role="menuitem">Tools</a>
         <?php endif; ?>

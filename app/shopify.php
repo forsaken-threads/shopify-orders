@@ -10,7 +10,8 @@ declare(strict_types=1);
  * echoes its progress, so they do not belong in a web request handler.
  *
  * shopifyGraphql() is the exception: it writes nothing, and the Out of Stock
- * report's stock setting calls it from a request.
+ * report's stock setting and the photo standard's endpoint call it from a
+ * request.
  */
 
 /**

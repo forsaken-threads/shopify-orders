@@ -36,12 +36,15 @@ $shopDomain = $config['shopify_shop_domain'];
 $apiVersion = $config['shopify_api_version'];
 $iniPath    = $config['shopify_ini_path'];
 
-// write_inventory is for setting stock from the Out of Stock report, and
-// read_shopify_payments_disputes for the dispute alerts in app/disputes.php.
-// Shopify grants a scope only once the app's own configuration in Shopify
-// declares it, so adding one here also needs a new app version released and
-// installed there.  Consent alone issues a token without it.
-$scopes = ['read_products', 'read_orders', 'write_inventory', 'read_shopify_payments_disputes'];
+// write_inventory is for setting stock from the Out of Stock report,
+// read_shopify_payments_disputes for the dispute alerts in app/disputes.php,
+// and write_products and write_files for the photo standard on /photos.php:
+// adding and reordering a product's photos, and attaching or detaching the
+// shared samples file.  Shopify grants a scope only once the app's own
+// configuration in Shopify declares it, so adding one here also needs a new
+// app version released and installed there.  Consent alone issues a token
+// without it.
+$scopes = ['read_products', 'write_products', 'write_files', 'read_orders', 'write_inventory', 'read_shopify_payments_disputes'];
 
 if ($apiKey === '' || $apiSecret === '' || $shopDomain === '') {
     http_response_code(500);

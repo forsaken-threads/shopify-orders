@@ -42,8 +42,8 @@ const ROLE_RANK = [
 const PERMISSIONS_BY_ROLE = [
     'basic_employee' => ['clock_in_out', 'schedule'],
     'data_entry'     => ['clock_in_out', 'schedule', 'orders', 'bundles'],
-    'admin'          => ['clock_in_out', 'schedule', 'orders', 'bundles', 'reports', 'charts', 'manage_users', 'manage_timecards', 'manage_schedule', 'adjust_inventory'],
-    'root'           => ['clock_in_out', 'schedule', 'orders', 'bundles', 'reports', 'charts', 'manage_users', 'manage_timecards', 'manage_schedule', 'adjust_inventory', 'shopify_install', 'masquerade', 'tools'],
+    'admin'          => ['clock_in_out', 'schedule', 'orders', 'bundles', 'reports', 'charts', 'manage_users', 'manage_timecards', 'manage_schedule', 'adjust_inventory', 'product_photos'],
+    'root'           => ['clock_in_out', 'schedule', 'orders', 'bundles', 'reports', 'charts', 'manage_users', 'manage_timecards', 'manage_schedule', 'adjust_inventory', 'product_photos', 'shopify_install', 'masquerade', 'tools'],
 ];
 
 /**

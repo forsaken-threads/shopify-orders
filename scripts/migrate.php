@@ -569,4 +569,31 @@ $pdo->exec(<<<'SQL'
     CREATE INDEX IF NOT EXISTS idx_schedule_changes_new_date ON schedule_changes(user_id, new_date);
 SQL);
 
+// ── Product photo standard ───────────────────────────────────────────────────
+//
+// What /photos.php has done to a product, at most one row each.  A product
+// with no row has its status derived from its stored photos alone.
+//
+// state 'standard' records the photos the page left in Shopify: photo1 is the
+// composite it made (made_composite = 1) or the photo the operator accepted,
+// photo3 what followed the shared samples file then, NULL when nothing did.
+// Both are MediaImage ids, which is what the Admin API's media calls return
+// and what every stored image resolves to.  The row is the barrier against a
+// second composite while raw_data still shows the photos from before it.
+//
+// state 'skipped' is the operator's, with her reason, until she unskips.
+
+$pdo->exec(<<<'SQL'
+    CREATE TABLE IF NOT EXISTS product_photo_standards (
+        product_id      INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+        state           TEXT    NOT NULL CHECK (state IN ('standard', 'skipped')),
+        photo1_media_id INTEGER,
+        photo3_media_id INTEGER,
+        made_composite  INTEGER NOT NULL DEFAULT 0,
+        skip_reason     TEXT,
+        updated_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+SQL);
+
 echo "Migration complete.\n";
