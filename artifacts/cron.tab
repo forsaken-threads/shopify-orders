@@ -5,6 +5,12 @@
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
+# Nightly catalogue backup — 12:30 AM, so the night is written before
+# carmarthen's 1:15 mirror of the environments directory carries it to percival.
+# As uid 1000, which owns the app's files, so a by-hand run through do-prod can
+# replace or prune what this one wrote.
+30 0 * * *   redrover  docker exec -u 1000:1000 php84-web-1 php utility/scripts/backup-shopify.php >> /home/redrover/environments/php84/src/utility/logs/backup-shopify.log 2>&1
+
 # Daily product sync (time-based, last 25 h) — 1:00 AM
 0 1 * * *   redrover  docker exec php84-web-1 php utility/scripts/sync-products.php >> /home/redrover/environments/php84/src/utility/logs/sync-products.log 2>&1
 

@@ -12,6 +12,9 @@ orders.sqlite
 orders.sqlite-wal
 orders.sqlite-shm
 
+# Nightly Shopify catalogue backups, written by scripts/backup-shopify.php
+backups/
+
 # Webhook log files (including rotated: *.log-YYYYMMDD and *.log-YYYYMMDD.gz)
 logs/*.log
 logs/*.log-*
