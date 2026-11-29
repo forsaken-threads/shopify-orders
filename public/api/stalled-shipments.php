@@ -25,8 +25,13 @@ declare(strict_types=1);
  *
  * Only labels made in the last STALLED_LOOKBACK_DAYS are read.  Shopify stops
  * updating some fulfillments long before delivery, so the history holds dozens
- * still in transit from 2025, and with no way to mark a row handled they would
- * head the list forever.
+ * still in transit from 2025, which would otherwise head the list forever.  A
+ * package she has ticked a step for in shipment_steps is read for
+ * STALLED_CHASED_DAYS instead, so it is still listed when she comes to file
+ * the claim.
+ *
+ * Each row carries the package's steps, keyed by tracking number: two orders
+ * shipped in one box are two rows with one number, and show the same ticks.
  *
  * Requires the 'reports' permission (admin+).
  */
@@ -40,6 +45,9 @@ requireApiPermission($config, 'reports');
 header('Content-Type: application/json');
 
 const STALLED_LOOKBACK_DAYS = 30;
+// USPS takes a claim for a lost domestic package until 60 days after mailing.
+const STALLED_CHASED_DAYS = 60;
+const SHIPMENT_STEPS = ['service_request', 'missing_mail', 'claim_made'];
 
 $days = filter_var($_GET['days'] ?? '7', FILTER_VALIDATE_INT, [
     'options' => ['min_range' => 1, 'max_range' => STALLED_LOOKBACK_DAYS - 1],
@@ -56,7 +64,8 @@ $now = new DateTimeImmutable('now', $utc);
 
 // Fulfillment timestamps carry Shopify's offset like shopify_created_at, so
 // they are compared through strftime(), which yields the UTC instant.
-$stmt = getDb($config)->prepare("
+$db   = getDb($config);
+$stmt = $db->prepare("
     SELECT o.id,
            o.order_number,
            o.customer_name,
@@ -72,17 +81,41 @@ $stmt = getDb($config)->prepare("
       AND  COALESCE(json_extract(f.value, '$.shipment_status'), '') <> 'delivered'
       AND  json_extract(o.raw_data, '$.cancelled_at') IS NULL
       AND  COALESCE(json_extract(o.raw_data, '$.financial_status'), '') <> 'refunded'
-      AND  strftime('%Y-%m-%d %H:%M:%S', json_extract(f.value, '$.created_at')) >= :since
+      AND  strftime('%Y-%m-%d %H:%M:%S', json_extract(f.value, '$.created_at')) >= :chased_since
+      AND  (strftime('%Y-%m-%d %H:%M:%S', json_extract(f.value, '$.created_at')) >= :since
+            OR EXISTS (SELECT 1 FROM shipment_steps s
+                       WHERE s.tracking_number = json_extract(f.value, '$.tracking_number')))
       AND  strftime('%Y-%m-%d %H:%M:%S', json_extract(f.value, '$.created_at')) <= :stalled_before
     ORDER  BY shipped_utc, o.id
 ");
 $stmt->execute([
+    ':chased_since'   => $now->modify('-' . STALLED_CHASED_DAYS . ' days')->format('Y-m-d H:i:s'),
     ':since'          => $now->modify('-' . STALLED_LOOKBACK_DAYS . ' days')->format('Y-m-d H:i:s'),
     ':stalled_before' => $now->modify("-{$days} days")->format('Y-m-d H:i:s'),
 ]);
+$rows = $stmt->fetchAll();
+
+$steps = [];
+$numbers = array_values(array_unique(array_column($rows, 'tracking_number')));
+if ($numbers !== []) {
+    $stepStmt = $db->prepare("
+        SELECT s.tracking_number, s.step, s.done_at, u.name, u.username
+        FROM   shipment_steps s
+        LEFT   JOIN users u ON u.id = s.done_by
+        WHERE  s.tracking_number IN (" . implode(',', array_fill(0, count($numbers), '?')) . ")
+    ");
+    $stepStmt->execute($numbers);
+    foreach ($stepStmt as $s) {
+        $at = new DateTimeImmutable($s['done_at'], $utc);
+        $steps[$s['tracking_number']][$s['step']] = [
+            'date' => $at->setTimezone($tz)->format('Y-m-d'),
+            'by'   => ($s['name'] ?? '') !== '' ? $s['name'] : $s['username'],
+        ];
+    }
+}
 
 $shipments = [];
-foreach ($stmt as $r) {
+foreach ($rows as $r) {
     $shipped = new DateTimeImmutable($r['shipped_utc'], $utc);
     $set     = new DateTimeImmutable($r['status_utc'], $utc);
     $url     = (string) $r['tracking_url'];
@@ -101,6 +134,11 @@ foreach ($stmt as $r) {
         // The URL is the carrier's, by way of whatever wrote the fulfillment,
         // and it lands in an href, so only a web address passes.
         'tracking_url'    => preg_match('#^https?://#i', $url) ? $url : null,
+        // Every step is listed, null until it is ticked.
+        'steps'           => array_merge(
+            array_fill_keys(SHIPMENT_STEPS, null),
+            $steps[$r['tracking_number']] ?? []
+        ),
     ];
 }
 

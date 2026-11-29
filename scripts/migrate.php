@@ -596,4 +596,21 @@ $pdo->exec(<<<'SQL'
     );
 SQL);
 
+// ── Stalled shipment steps ───────────────────────────────────────────────────
+//
+// The steps the operator has taken to chase a stalled package, ticked on the
+// Stalled Shipments report: one row per step taken, deleted when she unticks
+// it.  Keyed by tracking number rather than fulfillment because two orders
+// shipped in one box carry the same number, and a step taken is the package's.
+
+$pdo->exec(<<<'SQL'
+    CREATE TABLE IF NOT EXISTS shipment_steps (
+        tracking_number TEXT    NOT NULL,
+        step            TEXT    NOT NULL CHECK (step IN ('service_request', 'missing_mail', 'claim_made')),
+        done_by         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        done_at         TEXT    NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (tracking_number, step)
+    );
+SQL);
+
 echo "Migration complete.\n";

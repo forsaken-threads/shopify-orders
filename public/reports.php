@@ -590,6 +590,17 @@ require __DIR__ . '/../app/partials/header.php';
     .st-table a.st-email { display: block; font-size: .8rem; color: #888; }
     .st-unscanned { color: #c0392b; font-weight: 600; }
     .st-since { display: block; font-size: .8rem; color: #888; }
+    /* One click selects the whole number, which is always what gets copied. */
+    .st-number { user-select: all; white-space: nowrap; }
+    .st-table a.st-track { display: inline-block; margin-left: .3rem; color: #888; vertical-align: -2px; }
+    .st-table a.st-track:hover { color: #1a1a2e; }
+    .st-track svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .st-steps { margin-top: .35rem; }
+    .st-step { display: block; font-size: .8rem; white-space: nowrap; cursor: pointer; }
+    .st-step input { margin: 0 .3rem 0 0; vertical-align: -1px; cursor: pointer; }
+    .st-step input:disabled { cursor: wait; }
+    .st-step-date { color: #888; }
+    .st-table tr.st-claimed > td { opacity: .45; }
 
     /* ── Set-stock modal ── */
     .modal-overlay {
@@ -1209,7 +1220,7 @@ require __DIR__ . '/../app/partials/header.php';
                 </div>
                 <div class="accordion-header-text">
                     <h2>Stalled Shipments</h2>
-                    <p>Packages shipped in the last 30 days that tracking still does not show delivered, oldest first.</p>
+                    <p>Packages shipped in the last 30 days that tracking still does not show delivered, oldest first.  One with a step ticked stays for 60 days, the time USPS allows to file a claim.</p>
                 </div>
                 <div class="accordion-chevron">
                     <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
@@ -2292,14 +2303,33 @@ require __DIR__ . '/../app/partials/header.php';
     // USPS cannot search for, so they are marked apart from the ones in transit.
     const UNSCANNED = [null, 'label_purchased', 'label_printed', 'confirmed'];
 
+    // The order she works them in.  Nothing enforces it: any can be ticked.
+    const STEPS = [
+        ['service_request', 'Service request'],
+        ['missing_mail',    'Missing mail'],
+        ['claim_made',      'Claim made'],
+    ];
+
+    const NEW_WINDOW_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
+        '<polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+    let lastData = null;
+
+    // Steps being saved, keyed by stepKey(), holding the state asked for: their
+    // boxes show it, disabled, until the server answers.
+    const saving = {};
+
+    function stepKey(number, step) { return number + '\n' + step; }
+
     function fmtInt(n) { return Number(n).toLocaleString(); }
 
     // new Date('2026-08-01') is midnight UTC, which is still 31 July anywhere
     // west of Greenwich, so the parts go in as local time instead.
-    function fmtDate(iso) {
+    function fmtDate(iso, opts) {
         const p = iso.split('-').map(Number);
         return new Date(p[0], p[1] - 1, p[2])
-            .toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            .toLocaleDateString(undefined, opts || { year: 'numeric', month: 'short', day: 'numeric' });
     }
 
     function statusHtml(status) {
@@ -2313,6 +2343,30 @@ require __DIR__ . '/../app/partials/header.php';
         const n = s.status_days;
         return '<span class="st-since">since ' + fmtDate(s.status_since) + ' · ' +
             (n === 0 ? 'under a day' : fmtInt(n) + (n === 1 ? ' day' : ' days')) + '</span>';
+    }
+
+    function trackingHtml(s) {
+        let html = '<span class="st-number">' + escHtml(s.tracking_number) + '</span>';
+        if (s.tracking_url) {
+            html += '<a class="st-track" href="' + escHtml(s.tracking_url) + '" target="_blank" rel="noopener"' +
+                ' title="Open tracking in a new window" aria-label="Open tracking in a new window">' +
+                NEW_WINDOW_ICON + '</a>';
+        }
+        html += '<div class="st-steps">';
+        STEPS.forEach(function (st) {
+            const key     = stepKey(s.tracking_number, st[0]);
+            const pending = Object.prototype.hasOwnProperty.call(saving, key);
+            const done    = pending ? null : s.steps[st[0]];
+            const checked = pending ? saving[key] : done !== null;
+            html += '<label class="st-step"' +
+                (done ? ' title="Ticked by ' + escHtml(done.by || 'a removed user') + ' on ' + fmtDate(done.date) + '"' : '') + '>' +
+                '<input type="checkbox" class="st-step-box" data-number="' + escHtml(s.tracking_number) + '"' +
+                ' data-step="' + st[0] + '" data-label="' + st[1] + '"' +
+                (checked ? ' checked' : '') + (pending ? ' disabled' : '') + '>' + st[1] +
+                (done ? '<span class="st-step-date"> · ' + fmtDate(done.date, { month: 'short', day: 'numeric' }) + '</span>' : '') +
+                '</label>';
+        });
+        return html + '</div>';
     }
 
     function load() {
@@ -2329,7 +2383,8 @@ require __DIR__ . '/../app/partials/header.php';
             .then(function (data) {
                 loadingEl.classList.remove('visible');
                 loadBtn.disabled = false;
-                render(data);
+                lastData = data;
+                render();
             })
             .catch(function (msg) {
                 loadingEl.classList.remove('visible');
@@ -2339,7 +2394,8 @@ require __DIR__ . '/../app/partials/header.php';
             });
     }
 
-    function render(data) {
+    function render() {
+        const data      = lastData;
         const list      = data.shipments || [];
         const unscanned = list.filter(function (s) { return UNSCANNED.indexOf(s.status) !== -1; }).length;
 
@@ -2353,8 +2409,7 @@ require __DIR__ . '/../app/partials/header.php';
         } else {
             let html = '';
             list.forEach(function (s) {
-                const number = escHtml(s.tracking_number);
-                html += '<tr>' +
+                html += '<tr' + (s.steps.claim_made !== null ? ' class="st-claimed"' : '') + '>' +
                     '<td><a class="st-order" href="order.php?id=' + s.order_id + '">#' + escHtml(s.order_number) + '</a></td>' +
                     '<td>' + escHtml(s.customer_name) +
                         (s.customer_email ? '<a class="st-email" href="mailto:' + escHtml(s.customer_email) + '">' +
@@ -2362,15 +2417,60 @@ require __DIR__ . '/../app/partials/header.php';
                     '<td class="tc-col-num">' + fmtDate(s.shipped) + '</td>' +
                     '<td class="tc-col-num">' + fmtInt(s.days) + '</td>' +
                     '<td>' + statusHtml(s.status) + sinceHtml(s) + '</td>' +
-                    '<td>' + (s.tracking_url
-                        ? '<a href="' + escHtml(s.tracking_url) + '" target="_blank" rel="noopener">' + number + '</a>'
-                        : number) + '</td>' +
+                    '<td>' + trackingHtml(s) + '</td>' +
                     '</tr>';
             });
             rowsEl.innerHTML = html;
         }
         resultsEl.classList.add('visible');
     }
+
+    // A tick saves at once; an untick asks first, since it deletes the date.
+    // The answer is written to every row with the number, because two orders
+    // shipped in one box are two rows for one package.
+    rowsEl.addEventListener('change', function (e) {
+        const box = e.target;
+        if (!box.classList.contains('st-step-box')) return;
+
+        const number = box.dataset.number;
+        const step   = box.dataset.step;
+        const label  = box.dataset.label;
+        const done   = box.checked;
+        if (!done && !window.confirm('Untick ' + label + ' for ' + number + '?  The date it was ticked will be lost.')) {
+            box.checked = true;
+            return;
+        }
+
+        const key = stepKey(number, step);
+        saving[key] = done;
+        render();
+
+        const fd = new FormData();
+        fd.append('tracking_number', number);
+        fd.append('step', step);
+        fd.append('done', done ? '1' : '0');
+
+        fetch(apiUrl('shipment-step.php'), {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': CSRF_TOKEN },
+            body: fd,
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) return Promise.reject(d.error || 'Unknown error');
+                lastData.shipments.forEach(function (s) {
+                    if (s.tracking_number === number) s.steps[step] = d.done;
+                });
+            })
+            .catch(function (err) {
+                alert('Could not save ' + label + ': ' + (typeof err === 'string' ? err : 'network error — please try again.'));
+            })
+            .then(function () {
+                delete saving[key];
+                // A Load started meanwhile hides the table, and draws it itself.
+                if (!loadBtn.disabled) render();
+            });
+    });
 
     daysEl.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') load();
