@@ -2397,9 +2397,14 @@ require __DIR__ . '/../app/partials/header.php';
     function render() {
         const data      = lastData;
         const list      = data.shipments || [];
-        const unscanned = list.filter(function (s) { return UNSCANNED.indexOf(s.status) !== -1; }).length;
+        // Orders shipped in one box are a row each under one number, so
+        // packages are counted by number rather than by row.
+        const packages  = new Set(list.map(function (s) { return s.tracking_number; })).size;
+        const unscanned = new Set(list
+            .filter(function (s) { return UNSCANNED.indexOf(s.status) !== -1; })
+            .map(function (s) { return s.tracking_number; })).size;
 
-        countEl.textContent = fmtInt(list.length) + ' package' + (list.length === 1 ? '' : 's') +
+        countEl.textContent = fmtInt(packages) + ' package' + (packages === 1 ? '' : 's') +
             ' · ' + fmtInt(unscanned) + ' never scanned';
 
         if (list.length === 0) {
