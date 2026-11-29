@@ -18,6 +18,19 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.37.0',
+        'date'    => '2026-11-29',
+        'title'   => 'Track the steps taken on a stalled shipment',
+        'notes'   => [
+            'On the Stalled Shipments report, each package now has three boxes under its tracking number: Service request, Missing mail and Claim made.  Ticking one saves it straight away, and it shows the date you ticked it.  Unticking asks you to confirm first.',
+            'When two orders went out in one box, ticking a step on either row ticks it on both.',
+            'A package with any step ticked stays on the list for 60 days, the time USPS allows for a claim.  Ticking Claim made greys out the row.',
+            'The tracking number is now plain text, and one click selects all of it to copy.  The icon beside it opens the tracking page in a new window.',
+            'The package count at the top counts a box once, however many orders went out in it.',
+            'Deploy: run php scripts/migrate.php.',
+        ],
+    ],
+    [
         'version' => '1.36.0',
         'date'    => '2026-11-26',
         'title'   => 'Bring product photos to one standard',
