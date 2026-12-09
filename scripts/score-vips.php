@@ -47,6 +47,11 @@ echo "Scoring VIPs for {$today}.\n";
 $existing = $db->prepare("SELECT COUNT(*) FROM vip_scores WHERE computed_on = :computed_on");
 $existing->execute([':computed_on' => $today]);
 $already = (int) $existing->fetchColumn();
+// Left unfinished, this statement keeps the read snapshot it opened, and in WAL
+// mode a write begun from a stale snapshot fails at once as "database is
+// locked" instead of waiting: any commit by another connection before the
+// INSERT below would cost the night its list.
+$existing->closeCursor();
 
 if ($already > 0) {
     echo "  {$already} rows already recorded for {$today} — nothing to do.\n";
