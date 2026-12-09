@@ -161,6 +161,10 @@ function sendDueDisputeAlerts(array $config, PDO $db): array
 
         $findOrder->execute([$row['shopify_order_id']]);
         $order = $findOrder->fetch() ?: null;
+        // Left unfinished, the statement holds its read snapshot through the
+        // send, and in WAL mode a write from a stale snapshot fails at once as
+        // "database is locked" — the restore below among them.
+        $findOrder->closeCursor();
 
         if (mailDisputeEmail($config, renderDisputeEmail($config, $row, $order, $kind, $now))) {
             $sent++;
