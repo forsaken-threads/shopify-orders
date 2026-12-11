@@ -18,6 +18,16 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.38.0',
+        'date'    => '2026-12-11',
+        'title'   => 'Print draft bundles without making them active',
+        'notes'   => [
+            'On the Bundles page, Bundle Lookup now shows draft bundles along with the active ones, each marked Draft, so a sample bundle can be printed while it is still a draft.  Untick Include draft bundles to see only the active ones.',
+            'Bundle Management has its own Include draft bundles box, unticked to start with.  Tick it to set up a draft bundle, attaching its components and marking it complete, without making it active in Shopify.',
+            'Pressing Edit on a draft bundle in Bundle Lookup sends it back to Bundle Management, as with any bundle, and the page now ticks Include draft bundles there so it is easy to find.',
+        ],
+    ],
+    [
         'version' => '1.37.0',
         'date'    => '2026-11-29',
         'title'   => 'Track the steps taken on a stalled shipment',
