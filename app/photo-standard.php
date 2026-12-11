@@ -34,7 +34,8 @@ const PHOTO_STATUSES = ['to_do', 'needs_look', 'standard', 'skipped'];
 function photoProducts(PDO $db, ?int $productId = null): array
 {
     $sql = "
-        SELECT p.id, p.shopify_product_id, p.title, p.status, p.synced_at,
+        SELECT p.id, p.shopify_product_id, p.title, p.status,
+               CASE WHEN json_valid(p.raw_data) THEN strftime('%Y-%m-%d %H:%M:%S', json_extract(p.raw_data, '$.updated_at')) END AS shopify_updated_at,
                CASE WHEN json_valid(p.raw_data) THEN json_extract(p.raw_data, '$.handle') END AS handle,
                CASE WHEN json_valid(p.raw_data) THEN json_extract(p.raw_data, '$.images') END AS images,
                CASE WHEN json_valid(p.raw_data) THEN json_extract(p.raw_data, '$.media')  END AS media,
@@ -102,10 +103,17 @@ function photoList(?string $imagesJson, ?string $mediaJson): array
  * One of PHOTO_STATUSES, or null for a product that is not listed.
  *
  * A recorded standard counts while the stored photos meet it, and also while
- * they predate it: Shopify has the new order, and raw_data catches up when the
- * products webhook or the nightly sync next writes the row.  Written after the
- * record and not meeting it, the photos were changed in Shopify since, and the
- * product is judged on them again.
+ * the stored payload describes Shopify as it was before the record: Shopify
+ * has the new order, and raw_data catches up when the products webhook or the
+ * nightly sync next writes the row.  A payload stamped after the record and not
+ * meeting it means the photos were changed in Shopify since, and the product
+ * is judged on them again.
+ *
+ * "Before" is the payload's own updated_at, Shopify's time for the change it
+ * describes, not when the row was written: the update for a composite's
+ * addition can arrive after the record, with the reorder's own update never
+ * coming.  A tie counts as before, since Shopify can stamp the reorder in the
+ * same second the record is written.
  */
 function photoStatus(array $row): ?string
 {
@@ -116,7 +124,7 @@ function photoStatus(array $row): ?string
     if ($row['state'] === 'skipped') {
         return 'skipped';
     }
-    if ($row['state'] === 'standard' && (photosMeetRecord($ids, $row) || $row['synced_at'] <= $row['recorded_at'])) {
+    if ($row['state'] === 'standard' && (photosMeetRecord($ids, $row) || $row['shopify_updated_at'] <= $row['recorded_at'])) {
         return 'standard';
     }
     if (count($ids) === 2 && $ids[0] > 0 && $ids[0] !== PHOTO_SAMPLES_MEDIA_ID && $ids[1] === PHOTO_SAMPLES_MEDIA_ID) {
