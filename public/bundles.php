@@ -12,18 +12,27 @@ $db = getDb($config);
 // ── Pagination for the incomplete-bundles management list ─────────────────────
 //
 // A bundle is "incomplete" when either no row exists in bundle_states for it
-// or the row has is_complete = 0.  Only active, non-deleted bundle products
-// are eligible.
+// or the row has is_complete = 0.  Active bundles always list; drafts join only
+// with ?drafts=1.  A draft may be a sample bundle being set up before it goes
+// on sale, but most are old bundles nobody will set up, and listing them all
+// would bury the active ones.
 
-$perPage     = 25;
-$currentPage = max(1, (int) ($_GET['page'] ?? 1));
+$perPage       = 25;
+$currentPage   = max(1, (int) ($_GET['page'] ?? 1));
+$includeDrafts = ($_GET['drafts'] ?? '') === '1';
 
-$whereIncomplete = "
+$incompleteBundle = "
     p.is_bundle  = 1
-    AND p.status = 'active'
     AND p.deleted_at IS NULL
     AND COALESCE((SELECT is_complete FROM bundle_states WHERE product_id = p.id), 0) = 0
 ";
+$whereIncomplete = $includeDrafts
+    ? "{$incompleteBundle} AND p.status IN ('active', 'draft')"
+    : "{$incompleteBundle} AND p.status = 'active'";
+
+$incompleteDraftCount = (int) $db->query(
+    "SELECT COUNT(*) FROM products p WHERE {$incompleteBundle} AND p.status = 'draft'"
+)->fetchColumn();
 
 $totalCount = (int) $db->query(
     "SELECT COUNT(*) FROM products p WHERE {$whereIncomplete}"
@@ -34,11 +43,11 @@ $currentPage = min($currentPage, $totalPages);
 $offset      = ($currentPage - 1) * $perPage;
 
 $stmt = $db->prepare("
-    SELECT p.id, p.shopify_product_id, p.title, p.vendor,
+    SELECT p.id, p.shopify_product_id, p.title, p.vendor, p.status,
            (SELECT COUNT(*) FROM bundle_components bc WHERE bc.bundle_product_id = p.id) AS component_count
     FROM   products p
     WHERE  {$whereIncomplete}
-    ORDER  BY p.title
+    ORDER  BY p.status = 'draft', p.title
     LIMIT  :limit OFFSET :offset
 ");
 $stmt->execute([':limit' => $perPage, ':offset' => $offset]);
@@ -49,9 +58,9 @@ $bundles = $stmt->fetchAll();
 // Kept as a simple flat list — completed bundle count stays low in practice,
 // so pagination and search aren't worth the complexity.
 
-// Draft bundles are included so labels for previous orders can still be
-// printed after a bundle is retired in Shopify.  They're hidden behind an
-// opt-in checkbox in the UI (default off) and badged when shown.
+// Draft bundles are included so labels can still be printed for a bundle
+// retired in Shopify, and for a sample bundle set up before it goes on sale.
+// They're shown and badged by default; a checkbox in the UI hides them.
 $completeBundles = $db->query("
     SELECT p.id, p.shopify_product_id, p.title, p.vendor, p.status,
            (SELECT COUNT(*) FROM bundle_components bc WHERE bc.bundle_product_id = p.id) AS component_count
@@ -68,9 +77,9 @@ foreach ($completeBundles as $b) {
     if ($b['status'] === 'draft') { $hasDraftComplete = true; break; }
 }
 
-function bundlesPageUrl(int $page): string
+function bundlesPageUrl(int $page, bool $includeDrafts): string
 {
-    return '?page=' . $page;
+    return '?page=' . $page . ($includeDrafts ? '&drafts=1' : '') . '#card-manage';
 }
 
 $pageTitle  = 'Bundles - Cent Notes';
@@ -166,7 +175,7 @@ require __DIR__ . '/../app/partials/header.php';
         vertical-align: middle;
     }
 
-    .lookup-filter {
+    .draft-filter {
         display: flex;
         align-items: center;
         gap: .4rem;
@@ -177,7 +186,7 @@ require __DIR__ . '/../app/partials/header.php';
         user-select: none;
     }
 
-    .lookup-filter input { cursor: pointer; }
+    .draft-filter input { cursor: pointer; }
 
     .empty-state-bundles {
         padding: 2.5rem 1rem;
@@ -433,10 +442,16 @@ require __DIR__ . '/../app/partials/header.php';
             </div>
 
             <div class="accordion-body" id="body-manage">
+                <?php if ($incompleteDraftCount > 0): ?>
+                    <label class="draft-filter">
+                        <input type="checkbox" id="manage-include-drafts-cb"<?= $includeDrafts ? ' checked' : '' ?>>
+                        Include draft bundles
+                    </label>
+                <?php endif; ?>
                 <?php if (empty($bundles)): ?>
                     <div class="empty-state-bundles">
                         <strong>No incomplete bundles.</strong>
-                        <p>All active bundles have been marked complete.</p>
+                        <p><?= $includeDrafts ? 'All active and draft bundles have been marked complete.' : 'All active bundles have been marked complete.' ?></p>
                     </div>
                 <?php else: ?>
                     <div class="bundle-table-wrap">
@@ -452,7 +467,10 @@ require __DIR__ . '/../app/partials/header.php';
                             <tbody id="bundles-rows">
                             <?php foreach ($bundles as $b): ?>
                                 <tr data-bundle-id="<?= (int) $b['id'] ?>">
-                                    <td><?= h($b['title']) ?></td>
+                                    <td>
+                                        <?= h($b['title']) ?>
+                                        <?php if ($b['status'] === 'draft'): ?><span class="bundle-status-badge">Draft</span><?php endif; ?>
+                                    </td>
                                     <td class="hide-mobile"><?= h($b['vendor'] ?? '') ?></td>
                                     <td class="col-count"><?= (int) $b['component_count'] ?></td>
                                     <td class="col-action">
@@ -479,27 +497,27 @@ require __DIR__ . '/../app/partials/header.php';
                         </div>
                         <div class="pagination-controls">
                             <a class="page-link<?= $currentPage <= 1 ? ' disabled' : '' ?>"
-                               href="<?= bundlesPageUrl($currentPage - 1) ?>">&#8592; Prev</a>
+                               href="<?= h(bundlesPageUrl($currentPage - 1, $includeDrafts)) ?>">&#8592; Prev</a>
                             <?php
                             $window = [];
                             for ($p = max(1, $currentPage - 2); $p <= min($totalPages, $currentPage + 2); $p++) {
                                 $window[] = $p;
                             }
                             if (!in_array(1, $window, true)) {
-                                echo '<a class="page-link" href="' . bundlesPageUrl(1) . '">1</a>';
+                                echo '<a class="page-link" href="' . h(bundlesPageUrl(1, $includeDrafts)) . '">1</a>';
                                 if (!in_array(2, $window, true)) echo '<span class="page-ellipsis">&hellip;</span>';
                             }
                             foreach ($window as $p) {
                                 $active = $p === $currentPage ? ' active' : '';
-                                echo '<a class="page-link' . $active . '" href="' . bundlesPageUrl($p) . '">' . $p . '</a>';
+                                echo '<a class="page-link' . $active . '" href="' . h(bundlesPageUrl($p, $includeDrafts)) . '">' . $p . '</a>';
                             }
                             if (!in_array($totalPages, $window, true)) {
                                 if (!in_array($totalPages - 1, $window, true)) echo '<span class="page-ellipsis">&hellip;</span>';
-                                echo '<a class="page-link" href="' . bundlesPageUrl($totalPages) . '">' . $totalPages . '</a>';
+                                echo '<a class="page-link" href="' . h(bundlesPageUrl($totalPages, $includeDrafts)) . '">' . $totalPages . '</a>';
                             }
                             ?>
                             <a class="page-link<?= $currentPage >= $totalPages ? ' disabled' : '' ?>"
-                               href="<?= bundlesPageUrl($currentPage + 1) ?>">Next &#8594;</a>
+                               href="<?= h(bundlesPageUrl($currentPage + 1, $includeDrafts)) ?>">Next &#8594;</a>
                         </div>
                     </div>
                     <?php endif; ?>
@@ -535,8 +553,8 @@ require __DIR__ . '/../app/partials/header.php';
                     </div>
                 <?php else: ?>
                     <?php if ($hasDraftComplete): ?>
-                        <label class="lookup-filter">
-                            <input type="checkbox" id="include-drafts-cb">
+                        <label class="draft-filter">
+                            <input type="checkbox" id="include-drafts-cb" checked>
                             Include draft bundles
                         </label>
                     <?php endif; ?>
@@ -553,7 +571,7 @@ require __DIR__ . '/../app/partials/header.php';
                             <tbody id="complete-bundles-rows">
                             <?php foreach ($completeBundles as $b): ?>
                                 <?php $isDraft = $b['status'] === 'draft'; ?>
-                                <tr data-bundle-id="<?= (int) $b['id'] ?>"<?= $isDraft ? ' class="bundle-row-draft" hidden' : '' ?>>
+                                <tr data-bundle-id="<?= (int) $b['id'] ?>"<?= $isDraft ? ' class="bundle-row-draft"' : '' ?>>
                                     <td>
                                         <?= h($b['title']) ?>
                                         <?php if ($isDraft): ?><span class="bundle-status-badge">Draft</span><?php endif; ?>
@@ -665,11 +683,19 @@ require __DIR__ . '/../app/partials/header.php';
     function openModal(el)  { el.hidden = false; document.body.style.overflow = 'hidden'; }
     function closeModal(el) { el.hidden = true;  document.body.style.overflow = ''; }
 
+    let reopenedDraft = false;
+
     // Reload the page while preserving which accordion card is currently open.
     // The open card's id is pushed into location.hash before reload; on page
     // load (below) we read the hash and re-open that card.
     function reloadPreservingAccordion() {
         const open = document.querySelector('.accordion-card.open');
+        // A draft reopened from Lookup lists in Management only with drafts=1,
+        // so turn that on rather than leave the bundle in neither list.
+        if (reopenedDraft && new URLSearchParams(window.location.search).get('drafts') !== '1') {
+            window.location.href = window.location.pathname + '?drafts=1' + (open && open.id ? '#' + open.id : '');
+            return;
+        }
         if (open && open.id) window.location.hash = open.id;
         window.location.reload();
     }
@@ -844,6 +870,7 @@ require __DIR__ . '/../app/partials/header.php';
             postForm(apiUrl('bundle-reopen.php'), { id: id })
                 .then(data => {
                     if (!data.ok) throw new Error(data.error || 'Reopen failed');
+                    if (btn.closest('tr').classList.contains('bundle-row-draft')) reopenedDraft = true;
                     openEditModal(id, title, true);
                 })
                 .catch(err => { alert('Could not reopen: ' + err.message); })
@@ -864,7 +891,7 @@ require __DIR__ . '/../app/partials/header.php';
         });
     });
 
-    // "Include draft bundles" filter — drafts start hidden; toggling reveals
+    // "Include draft bundles" filter — drafts start shown; unticking hides
     // them.  When the only completed bundles are drafts, hide the empty table
     // and show a hint instead.
     const includeDraftsCb = document.getElementById('include-drafts-cb');
@@ -883,6 +910,16 @@ require __DIR__ . '/../app/partials/header.php';
         };
         includeDraftsCb.addEventListener('change', refreshDraftVisibility);
         refreshDraftVisibility();
+    }
+
+    // Management's draft filter is server-side because that list paginates, so
+    // toggling it reloads from page 1 with the Management card left open.
+    const manageDraftsCb = document.getElementById('manage-include-drafts-cb');
+    if (manageDraftsCb) {
+        manageDraftsCb.addEventListener('change', () => {
+            window.location.href = window.location.pathname +
+                (manageDraftsCb.checked ? '?drafts=1' : '') + '#card-manage';
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────────
