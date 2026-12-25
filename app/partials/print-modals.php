@@ -498,8 +498,12 @@ var PrintModals = (function () {
         var orderIdx = li.length;
         var orderNum = String(o.order_number || '');
         var itemCount = String(totalPrintQty);
-        rows += '<tr data-item-index="' + orderIdx + '" hidden>' +
-            '<td>' +
+        rows += '<tr class="print-order-row" data-item-index="' + orderIdx + '" hidden>' +
+            '<td class="print-retry-col" hidden>' +
+                '<input type="checkbox" class="print-retry-cb" data-index="' + orderIdx + '">' +
+            '</td>' +
+            '<td class="print-status-col" hidden></td>' +
+            '<td colspan="3">Order label' +
                 '<input type="hidden" name="items[' + orderIdx + '][title]" value="' + esc(orderNum) + '">' +
                 '<input type="hidden" name="items[' + orderIdx + '][full_title]" value="' + esc(orderNum) + '">' +
                 '<input type="hidden" name="items[' + orderIdx + '][shopify_product_id]" value="">' +
@@ -510,6 +514,8 @@ var PrintModals = (function () {
                 '<input type="hidden" name="items[' + orderIdx + '][preferred_brand]" value="">' +
                 '<input type="hidden" name="items[' + orderIdx + '][quantity]" value="1">' +
             '</td>' +
+            '<td class="qty">1</td>' +
+            '<td class="skip-persist-col"></td>' +
             '</tr>';
 
         return '<form id="print-form">' +
@@ -577,7 +583,7 @@ var PrintModals = (function () {
         }
 
         // Some labels failed — show the retry UI
-        form.querySelectorAll('.print-retry-col, .print-status-col').forEach(function (el) {
+        form.querySelectorAll('.print-retry-col, .print-status-col, .print-order-row').forEach(function (el) {
             el.hidden = false;
         });
 
@@ -641,8 +647,8 @@ var PrintModals = (function () {
         var form = document.getElementById('print-form');
         if (!form) return;
 
-        // Show retry & status columns
-        form.querySelectorAll('.print-retry-col, .print-status-col').forEach(function (el) {
+        // Show retry & status columns, and the order label's row
+        form.querySelectorAll('.print-retry-col, .print-status-col, .print-order-row').forEach(function (el) {
             el.hidden = false;
         });
 
