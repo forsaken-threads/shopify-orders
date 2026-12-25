@@ -197,6 +197,20 @@
 
 .btn-print-cancel:hover { background: #f3f4f6; color: #333; }
 
+.print-po-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem 1.25rem;
+    margin-bottom: 1rem;
+    padding: .6rem .75rem;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    border-radius: 6px;
+    color: #92400e;
+    font-size: .85rem;
+}
+
 .print-total-qty {
     font-size: .85rem;
     color: var(--text, #374151);
@@ -446,6 +460,28 @@ var PrintModals = (function () {
         return title.replace(re, '').trim();
     }
 
+    // Shops name their own shipping methods and Shopify sends no carrier for
+    // them, so the method's title is the only sign of which one takes the box.
+    function orderShipper(raw) {
+        var line = ((raw && raw.shipping_lines) || []).find(function (l) { return !l.is_removed; });
+        var title = String((line && line.title) || '');
+        if (/\bUSPS\b/i.test(title)) return 'USPS';
+        if (/\bUPS\b/i.test(title)) return 'UPS';
+        return '';
+    }
+
+    function shipsToPoBox(raw) {
+        var addr = (raw && raw.shipping_address) || {};
+        return [addr.address1, addr.address2].some(function (part) {
+            return /\b(p\s*o|post\s+office)\s*box\b/i.test(String(part || '').replace(/\./g, ''));
+        });
+    }
+
+    // The print service puts this after the order number, as free text.
+    function orderLabelText(count, shipper) {
+        return shipper ? count + ' - ' + shipper : String(count);
+    }
+
     // ── Full order print form rendering ───────────────────────────────────
 
     function renderPrintForm(data) {
@@ -497,7 +533,20 @@ var PrintModals = (function () {
         // Append an order summary label as the final item
         var orderIdx = li.length;
         var orderNum = String(o.order_number || '');
-        var itemCount = String(totalPrintQty);
+        var shipper = orderShipper(o.raw_data);
+        var poBoxNotice = '';
+        if (shipper === 'UPS' && shipsToPoBox(o.raw_data)) {
+            shipper = 'USPS';
+            poBoxNotice = '<div class="print-po-box">' +
+                '<strong>PO Box: UPS cannot deliver.</strong>' +
+                '<label>Shipper on the order label ' +
+                '<select id="print-shipper" data-count="' + totalPrintQty + '">' +
+                '<option value="UPS">UPS</option>' +
+                '<option value="USPS" selected>USPS</option>' +
+                '<option value="">None</option>' +
+                '</select></label></div>';
+        }
+        var orderText = orderLabelText(totalPrintQty, shipper);
         rows += '<tr class="print-order-row" data-item-index="' + orderIdx + '" hidden>' +
             '<td class="print-retry-col" hidden>' +
                 '<input type="checkbox" class="print-retry-cb" data-index="' + orderIdx + '">' +
@@ -509,8 +558,8 @@ var PrintModals = (function () {
                 '<input type="hidden" name="items[' + orderIdx + '][shopify_product_id]" value="">' +
                 '<input type="hidden" name="items[' + orderIdx + '][ml]" value="order">' +
                 '<input type="hidden" name="items[' + orderIdx + '][preferred_title]" value="">' +
-                '<input type="hidden" name="items[' + orderIdx + '][custom_brand]" value="' + esc(itemCount) + '">' +
-                '<input type="hidden" name="items[' + orderIdx + '][original_brand]" value="' + esc(itemCount) + '">' +
+                '<input type="hidden" name="items[' + orderIdx + '][custom_brand]" value="' + esc(orderText) + '">' +
+                '<input type="hidden" name="items[' + orderIdx + '][original_brand]" value="' + esc(orderText) + '">' +
                 '<input type="hidden" name="items[' + orderIdx + '][preferred_brand]" value="">' +
                 '<input type="hidden" name="items[' + orderIdx + '][quantity]" value="1">' +
             '</td>' +
@@ -520,6 +569,7 @@ var PrintModals = (function () {
 
         return '<form id="print-form">' +
             '<input type="hidden" name="order_id" value="' + esc(String(o.id)) + '">' +
+            poBoxNotice +
             '<table><thead><tr>' +
             '<th class="print-retry-col" hidden><input type="checkbox" class="print-retry-cb print-check-all" title="Check all"></th>' +
             '<th class="print-status-col" hidden></th>' +
@@ -862,6 +912,13 @@ var PrintModals = (function () {
             if (cancelBtn) cancelBtn.addEventListener('click', closePrintModal);
             var form = document.getElementById('print-form');
             if (form) form.addEventListener('submit', handlePrintSubmit);
+            // Only inputs inside the rows are sent, so the choice has to be
+            // written into the order label's row.
+            var shipperSel = document.getElementById('print-shipper');
+            if (shipperSel) shipperSel.addEventListener('change', function () {
+                form.querySelector('.print-order-row input[name$="[custom_brand]"]').value =
+                    orderLabelText(shipperSel.dataset.count, shipperSel.value);
+            });
         }
 
         if (_detailCache[orderId]) {
