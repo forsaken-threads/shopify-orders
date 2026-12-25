@@ -22,7 +22,8 @@ declare(strict_types=1);
  *
  * action=confirm:
  *   order_id            — internal order PK
- * Updates order status to 'printed'.
+ * Updates order status to 'printed'.  Safe to repeat: an order that is no longer
+ * pending is left as it is and still answers ok.
  * Returns: {ok:true}
  *
  * action=bundle:
@@ -147,14 +148,16 @@ if ($action === 'bundle') {
         exit;
     }
 
-    if ($action === 'oneoff') {
-        // One-off prints work on any order status and never change it.
+    if ($action === 'oneoff' || $action === 'confirm') {
+        // One-off prints work on any order status and never change it.  A
+        // confirm can be repeated after its first reply was lost, when the
+        // order is already printed, and the update below only moves pending.
         $orderStmt = $db->prepare("SELECT id, shopify_order_id, status FROM orders WHERE id = ?");
     } elseif ($force) {
         // Force flag allows reprinting orders that are already printed.
         $orderStmt = $db->prepare("SELECT id, shopify_order_id, status FROM orders WHERE id = ?");
     } else {
-        // Regular print/confirm requires pending or fulfilled status.
+        // A regular print requires pending or fulfilled status.
         $orderStmt = $db->prepare("SELECT id, shopify_order_id, status FROM orders WHERE id = ? AND status IN ('pending', 'fulfilled')");
     }
     $orderStmt->execute([$orderId]);

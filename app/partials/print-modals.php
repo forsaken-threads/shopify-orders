@@ -584,6 +584,45 @@ var PrintModals = (function () {
             '</form>';
     }
 
+    // ── Confirm: mark the order printed ───────────────────────────────────
+
+    function sendConfirm(form) {
+        var submitBtn = document.getElementById('print-submit-btn');
+        var errorEl   = document.getElementById('print-error');
+        var orderId   = form.querySelector('[name="order_id"]').value;
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Confirming…';
+        errorEl.textContent = '';
+
+        var confirmData = new FormData();
+        confirmData.append('order_id', orderId);
+        confirmData.append('action', 'confirm');
+        if (activePrintForce) confirmData.append('force', '1');
+
+        fetch(apiUrl('print-order.php'), {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': CSRF_TOKEN },
+            body: confirmData,
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data.ok) {
+                closePrintModal();
+                if (_onPrintConfirm) _onPrintConfirm(orderId);
+            } else {
+                errorEl.textContent = data.error || 'Unknown error';
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Confirm';
+            }
+        })
+        .catch(function () {
+            errorEl.textContent = 'Network error — please try again.';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Confirm';
+        });
+    }
+
     // ── Review stage ──────────────────────────────────────────────────────
 
     function enterReviewStage(results) {
@@ -595,40 +634,8 @@ var PrintModals = (function () {
 
         // If all labels succeeded, auto-confirm without showing retry step
         if (!hasFailures) {
-            var submitBtn = document.getElementById('print-submit-btn');
-            var errorEl   = document.getElementById('print-error');
-            var orderId   = form.querySelector('[name="order_id"]').value;
-
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Confirming…';
-            errorEl.textContent = '';
-
-            var confirmData = new FormData();
-            confirmData.append('order_id', orderId);
-            confirmData.append('action', 'confirm');
-            if (activePrintForce) confirmData.append('force', '1');
-
-            fetch(apiUrl('print-order.php'), {
-                method: 'POST',
-                headers: { 'X-CSRF-Token': CSRF_TOKEN },
-                body: confirmData,
-            })
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-                if (data.ok) {
-                    closePrintModal();
-                    if (_onPrintConfirm) _onPrintConfirm(orderId);
-                } else {
-                    errorEl.textContent = data.error || 'Unknown error';
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Confirm';
-                }
-            })
-            .catch(function () {
-                errorEl.textContent = 'Network error — please try again.';
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Confirm';
-            });
+            form.dataset.printed = '1';
+            sendConfirm(form);
             return;
         }
 
@@ -730,42 +737,20 @@ var PrintModals = (function () {
         var errorEl   = document.getElementById('print-error');
         var orderId   = form.querySelector('[name="order_id"]').value;
 
+        // Every label is out and only the confirm is left, so another press
+        // must not print them again.
+        if (form.dataset.printed) {
+            sendConfirm(form);
+            return;
+        }
+
         var inReview = !form.querySelector('.print-retry-col').hidden;
 
         if (inReview) {
             var anyChecked = form.querySelector('.print-retry-cb:checked:not(.print-check-all)');
 
             if (!anyChecked) {
-                submitBtn.disabled = true;
-                submitBtn.textContent = 'Confirming…';
-                errorEl.textContent = '';
-
-                var confirmData = new FormData();
-                confirmData.append('order_id', orderId);
-                confirmData.append('action', 'confirm');
-                if (activePrintForce) confirmData.append('force', '1');
-
-                fetch(apiUrl('print-order.php'), {
-                    method: 'POST',
-                    headers: { 'X-CSRF-Token': CSRF_TOKEN },
-                    body: confirmData,
-                })
-                .then(function (res) { return res.json(); })
-                .then(function (data) {
-                    if (data.ok) {
-                        closePrintModal();
-                        if (_onPrintConfirm) _onPrintConfirm(orderId);
-                    } else {
-                        errorEl.textContent = data.error || 'Unknown error';
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = 'Confirm';
-                    }
-                })
-                .catch(function () {
-                    errorEl.textContent = 'Network error — please try again.';
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Confirm';
-                });
+                sendConfirm(form);
                 return;
             }
 
