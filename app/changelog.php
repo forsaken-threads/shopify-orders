@@ -18,6 +18,17 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.39.0',
+        'date'    => '2026-12-25',
+        'title'   => 'The order label says UPS or USPS',
+        'notes'   => [
+            'The order label now ends with the shipper, as in 10127 - 14 - UPS, so whoever packs knows which carrier the box goes to.',
+            'The shipper comes from the name of the shipping method the customer chose at checkout.  When you add a USPS method in Shopify, put USPS in its name, or its orders will print no shipper.',
+            'Orders placed with the old Flat Rate shipping print the same label as before, with no shipper.',
+            'When a UPS order is going to a PO box, the print window says that UPS cannot deliver there and sets the label to USPS.  You can change it to UPS or None before printing.',
+        ],
+    ],
+    [
         'version' => '1.38.0',
         'date'    => '2026-12-11',
         'title'   => 'Print draft bundles without making them active',
