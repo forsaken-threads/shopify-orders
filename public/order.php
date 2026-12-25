@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 $config = require __DIR__ . '/../app/config.php';
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/insurance.php';
 require_once __DIR__ . '/../app/permissions.php';
 require_once __DIR__ . '/../app/vip.php';
 
@@ -271,13 +272,17 @@ require __DIR__ . '/../app/partials/header.php';
             </thead>
             <tbody>
             <?php
-                $totalItems  = count($lineItems);
+                $totalItems  = 0;
                 $totalLabels = 0;
             ?>
             <?php foreach ($lineItems as $item):
                 $unitPrice = (float) $item['price'];
                 $qty       = (int) $item['quantity'];
-                $totalLabels += $qty;
+                $isInsurance = $item['vendor'] === INSURANCE_VENDOR;
+                if (!$isInsurance) {
+                    $totalItems++;
+                    $totalLabels += $qty;
+                }
                 $ml        = $item['variant_ml'] !== null ? (int) $item['variant_ml'] : null;
                 $brand     = $item['custom_brand'] ?? '';
                 $preferredTitle = $item['preferred_title'] ?? null;
@@ -297,6 +302,7 @@ require __DIR__ . '/../app/partials/header.php';
                     <td class="price"><?= number_format($unitPrice * $qty, 2) ?></td>
                     <?php if ($order['status'] !== 'pending'): ?>
                     <td class="oneoff-print-cell">
+                        <?php if (!$isInsurance): ?>
                         <button class="btn-oneoff-print"
                                 data-order-id="<?= $id ?>"
                                 data-title="<?= h($strippedTitle) ?>"
@@ -307,6 +313,7 @@ require __DIR__ . '/../app/partials/header.php';
                                 data-preferred-title="<?= h($preferredTitle ?? '') ?>"
                                 data-preferred-brand="<?= h($preferredBrand ?? '') ?>"
                                 title="Print one label">Print</button>
+                        <?php endif; ?>
                     </td>
                     <?php endif; ?>
                 </tr>

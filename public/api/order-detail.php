@@ -32,6 +32,7 @@ declare(strict_types=1);
  *       "variant_ml": <int|null>,
  *       "sku": "...",
  *       "vendor": "...",
+ *       "is_insurance": <bool>,
  *       "custom_brand": "...",
  *       "quantity": <int>,
  *       "price": <float>
@@ -43,6 +44,7 @@ declare(strict_types=1);
 $config = require __DIR__ . '/../../app/config.php';
 require_once __DIR__ . '/../../app/permissions.php';
 require_once __DIR__ . '/../../app/db.php';
+require_once __DIR__ . '/../../app/insurance.php';
 
 requireApiPermission($config, 'orders');
 
@@ -104,6 +106,7 @@ echo json_encode([
         'variant_ml'   => $li['variant_ml'] !== null ? (int) $li['variant_ml'] : null,
         'sku'          => $li['sku'] ?? '',
         'vendor'       => $li['vendor'] ?? '',
+        'is_insurance' => $li['vendor'] === INSURANCE_VENDOR,
         'custom_brand' => $li['custom_brand'] ?? '',
         'shopify_product_id' => $li['shopify_product_id'] ?? '',
         'preferred_title' => $li['preferred_title'] ?? null,

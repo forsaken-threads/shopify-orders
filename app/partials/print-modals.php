@@ -450,8 +450,9 @@ var PrintModals = (function () {
 
     function renderPrintForm(data) {
         var o  = data.order;
-        var li = data.line_items;
-        if (!li || li.length === 0) {
+        // Insurance is charged as a line item, but there is no bottle to label.
+        var li = (data.line_items || []).filter(function (item) { return !item.is_insurance; });
+        if (li.length === 0) {
             return '<p style="color:#888;font-size:.85rem;">No line items to print.</p>';
         }
 

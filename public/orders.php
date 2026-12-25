@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 $config = require __DIR__ . '/../app/config.php';
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/insurance.php';
 require_once __DIR__ . '/../app/permissions.php';
 require_once __DIR__ . '/../app/vip.php';
 
@@ -53,7 +54,8 @@ $stmt = $db->prepare("
            o.total_price, o.currency, o.status, o.discount_codes, o.shopify_created_at,
            o.received_at,
            COALESCE(
-               (SELECT SUM(li.quantity) FROM order_line_items li WHERE li.order_id = o.id),
+               (SELECT SUM(li.quantity) FROM order_line_items li
+                WHERE  li.order_id = o.id AND li.vendor IS NOT :insurance_vendor),
                0
            ) AS total_quantity
     FROM   orders o
@@ -63,7 +65,12 @@ $stmt = $db->prepare("
     ORDER  BY strftime('%Y-%m-%d %H:%M:%S', o.shopify_created_at) {$sortDir}
     LIMIT  :limit OFFSET :offset
 ");
-$stmt->execute([':status' => $filterStatus, ':limit' => $perPage, ':offset' => $offset]);
+$stmt->execute([
+    ':insurance_vendor' => INSURANCE_VENDOR,
+    ':status'           => $filterStatus,
+    ':limit'            => $perPage,
+    ':offset'           => $offset,
+]);
 $orders = $stmt->fetchAll();
 
 // One lookup for the whole page.  VIPs are keyed by lowercased email;
@@ -79,12 +86,13 @@ $vipCodeUse = vipCodeRedemptions($db);
 // so it never groups.
 $openByCustomer = [];
 if ($filterStatus === 'pending' || $filterStatus === 'printed') {
-    $openRows = $db->query("
+    $openStmt = $db->prepare("
         SELECT o.id, o.order_number, o.customer_name, o.customer_email,
                o.total_price, o.currency, o.status, o.discount_codes, o.shopify_created_at,
                LOWER(o.customer_email) AS email_key,
                COALESCE(
-                   (SELECT SUM(li.quantity) FROM order_line_items li WHERE li.order_id = o.id),
+                   (SELECT SUM(li.quantity) FROM order_line_items li
+                    WHERE  li.order_id = o.id AND li.vendor IS NOT :insurance_vendor),
                    0
                ) AS total_quantity
         FROM   orders o
@@ -98,9 +106,10 @@ if ($filterStatus === 'pending' || $filterStatus === 'printed') {
                    HAVING   COUNT(*) > 1
                )
         ORDER  BY strftime('%Y-%m-%d %H:%M:%S', o.shopify_created_at) ASC
-    ")->fetchAll();
+    ");
+    $openStmt->execute([':insurance_vendor' => INSURANCE_VENDOR]);
 
-    foreach ($openRows as $row) {
+    foreach ($openStmt->fetchAll() as $row) {
         $openByCustomer[(string) $row['email_key']][] = $row;
     }
 }
@@ -819,6 +828,7 @@ tr.related-order-row .order-num { font-size: .85rem; }
                     '<td>' + unitPrice.toFixed(2) + '</td>' +
                     '<td>' + (unitPrice * qty).toFixed(2) + '</td>' +
                     '<td class="oneoff-print-cell">' +
+                        (item.is_insurance ? '' :
                         '<button class="btn-oneoff-print"' +
                             ' data-order-id="' + esc(String(o.id)) + '"' +
                             ' data-title="' + esc(strippedTitle) + '"' +
@@ -828,7 +838,7 @@ tr.related-order-row .order-num { font-size: .85rem; }
                             ' data-product-id="' + esc(item.shopify_product_id || '') + '"' +
                             ' data-preferred-title="' + esc(preferredTitle || '') + '"' +
                             ' data-preferred-brand="' + esc(preferredBrand || '') + '"' +
-                            ' title="Print one label">Print</button>' +
+                            ' title="Print one label">Print</button>') +
                     '</td>' +
                     '</tr>';
             }).join('');
