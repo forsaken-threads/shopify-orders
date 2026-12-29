@@ -197,7 +197,8 @@ function shopifyGraphql(
     string $query,
     array $variables
 ): array {
-    $payload = json_encode(['query' => $query, 'variables' => $variables], JSON_THROW_ON_ERROR);
+    // Cast, because an empty array encodes as [] and Shopify takes only an object.
+    $payload = json_encode(['query' => $query, 'variables' => (object) $variables], JSON_THROW_ON_ERROR);
     $context = stream_context_create([
         'http' => [
             'method'        => 'POST',
