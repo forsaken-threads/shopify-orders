@@ -141,76 +141,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $weekDate = (string) ($_POST['week_start_date'] ?? '');
             if ($weekDate === '') {
                 $error = 'Missing week.';
-            } elseif (!isUserPaidHourly($target)) {
-                $error = "That user isn't flagged as paid hourly.";
             } else {
-                $stmt = $db->prepare(
-                    "SELECT paid_at FROM timecard_approvals
-                     WHERE user_id = ? AND week_start_date = ?"
-                );
-                $stmt->execute([(int) $target['id'], $weekDate]);
-                $appr = $stmt->fetch();
-
-                if (!$appr) {
-                    $error = "Week isn't approved yet.";
-                } elseif (!empty($appr['paid_at'])) {
-                    $error = 'Week was already marked paid.';
+                $payError = markWeekPaid($db, $target, $weekDate, (int) $me['id'], $tz);
+                if ($payError !== null) {
+                    $error = $payError;
                 } else {
-                    $rate = effectiveRateFor($db, (int) $target['id'], $weekDate);
-                    if ($rate === null) {
-                        $error = "No hourly rate is on file for the pay week of {$weekDate}.  Set one on the Users page first.";
-                    } else {
-                        // Re-derive the week bounds from the posted week_start_date so
-                        // we're not relying on any earlier $weekStartUtc/$weekEndUtc
-                        // computation drifting from the action target.
-                        $wStartUtc = (new DateTimeImmutable($weekDate . ' 00:00:00', $tz))
-                            ->setTimezone(new DateTimeZone('UTC'));
-                        $wEndUtc   = $wStartUtc->modify('+7 days');
-
-                        $stmtP = $db->prepare(
-                            "SELECT clock_in, clock_out
-                             FROM time_punches
-                             WHERE user_id = ? AND clock_in >= ? AND clock_in < ?"
-                        );
-                        $stmtP->execute([
-                            (int) $target['id'],
-                            $wStartUtc->format('Y-m-d H:i:s'),
-                            $wEndUtc->format('Y-m-d H:i:s'),
-                        ]);
-                        $weekPunches = $stmtP->fetchAll();
-
-                        // Only a week approved before approve refused open
-                        // shifts can reach this.  Paying it would make the
-                        // week terminal with the shift still running.
-                        $openIn = null;
-                        foreach ($weekPunches as $wp) {
-                            if ($wp['clock_out'] === null) {
-                                $openIn = (string) $wp['clock_in'];
-                                break;
-                            }
-                        }
-
-                        if ($openIn !== null) {
-                            $who   = trim((string) $target['name']) !== '' ? (string) $target['name'] : (string) $target['username'];
-                            $since = (new DateTimeImmutable($openIn))->setTimezone($tz)->format('D, M j \a\t g:i A');
-                            $error = "Can't mark paid — {$who} is still clocked in from {$since}.  Re-open the week, use that shift's Edit button to set a clock-out time, then approve the week again.";
-                        } else {
-                            $minutes = totalMinutes($weekPunches, $nowUtc);
-                            $amount  = round($minutes / 60.0 * (float) $rate['hourly_rate'], 2);
-
-                            $db->prepare(
-                                "UPDATE timecard_approvals
-                                    SET paid_at = datetime('now'), paid_by = ?, amount_paid = ?
-                                  WHERE user_id = ? AND week_start_date = ?"
-                            )->execute([
-                                (int) $me['id'],
-                                $amount,
-                                (int) $target['id'],
-                                $weekDate,
-                            ]);
-                            $notice = 'Marked paid.';
-                        }
-                    }
+                    $notice = 'Marked paid.';
                 }
             }
         } elseif (in_array($action, ['add_punch', 'update_punch', 'delete_punch'], true)) {

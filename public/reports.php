@@ -11,6 +11,8 @@ $canSetStock = userCan($me, 'adjust_inventory')
     && $config['shopify_location_id'] !== ''
     && $config['shopify_access_token'] !== '';
 
+$canSeePayroll = userCan($me, 'manage_timecards');
+
 $pageTitle  = 'Reports - Cent Notes';
 $activePage = 'reports';
 require __DIR__ . '/../app/partials/header.php';
@@ -601,6 +603,47 @@ require __DIR__ . '/../app/partials/header.php';
     .st-step input:disabled { cursor: wait; }
     .st-step-date { color: #888; }
     .st-table tr.st-claimed > td { opacity: .45; }
+
+    /* ── Payroll ── */
+    /* The wrap scrolls, not the page: its sideways scrolling makes it the box
+       a sticky heading sticks to. */
+    .pr-wrap { max-height: 75vh; }
+    .pr-table th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: #1a1a2e;
+        white-space: normal;
+        vertical-align: bottom;
+    }
+    .pr-table th, .pr-table td { padding-left: .7rem; padding-right: .7rem; }
+    .pr-table a { display: block; color: inherit; text-decoration: none; }
+    .pr-table a:hover .pr-main { text-decoration: underline; }
+    .pr-week { white-space: nowrap; font-weight: 600; color: #1a1a2e; }
+    .pr-main { display: block; font-weight: 600; color: #1a1a2e; }
+    .pr-sub  { display: block; font-size: .75rem; color: #888; margin-top: .1rem; }
+    .pr-flag { display: block; font-size: .75rem; font-weight: 600; color: #92400e; margin-top: .1rem; }
+    .pr-pay-btn {
+        margin-top: .3rem;
+        padding: .15rem .55rem;
+        font-size: .75rem;
+        font-weight: 600;
+        font-family: inherit;
+        color: #1a1a2e;
+        background: #fff;
+        border: 1px solid #d1d5db;
+        border-radius: 5px;
+        cursor: pointer;
+    }
+    .pr-pay-btn:hover { border-color: #1a1a2e; }
+    .pr-pay-btn:disabled { opacity: .5; cursor: default; }
+    .pr-table td.pr-unpaid { background: #fffbeb; }
+    .pr-table .pr-unpaid .pr-main,
+    .pr-main.pr-est { color: #92400e; font-style: italic; }
+    .pr-table .pr-total { background: #f5f7ff; }
+    .pr-table tfoot td { border-top: 2px solid #1a1a2e; border-bottom: none; background: #f5f7ff; }
+    .pr-total .pr-sub { white-space: normal; }
+    .pr-est { font-size: .8rem; margin-top: .1rem; }
 
     /* ── Set-stock modal ── */
     .modal-overlay {
@@ -1270,6 +1313,70 @@ require __DIR__ . '/../app/partials/header.php';
 
             </div><!-- /accordion-body -->
         </div><!-- /card -->
+
+        <?php if ($canSeePayroll): ?>
+        <!-- ── Card 8: Payroll ── -->
+        <div class="accordion-card" id="card-payroll">
+            <div class="accordion-header" id="pr-header" role="button" aria-expanded="false"
+                 aria-controls="body-payroll"
+                 onclick="toggleAccordion('card-payroll')">
+                <div class="accordion-header-icon">
+                    <!-- dollar icon -->
+                    <svg viewBox="0 0 24 24">
+                        <line x1="12" y1="1" x2="12" y2="23"/>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                    </svg>
+                </div>
+                <div class="accordion-header-text">
+                    <h2>Payroll</h2>
+                    <p>What each employee was paid for each pay week of a year, and approved weeks not marked paid yet.</p>
+                </div>
+                <div class="accordion-chevron">
+                    <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+            </div>
+
+            <div class="accordion-body" id="body-payroll">
+
+                <div class="tc-controls">
+                    <label class="tc-control-label" for="pr-year">Pay weeks starting in</label>
+                    <select id="pr-year" class="tc-period-select"></select>
+                    <a class="btn-download" id="pr-csv-btn" href="#">Download CSV</a>
+                </div>
+
+                <p class="tc-mode-note">
+                    Paid amounts are what was recorded when the week was marked paid.  Estimates use
+                    the week's hours and rate, and are never added to the paid totals.  Weeks not
+                    approved yet are left out.
+                </p>
+
+                <!-- Loading -->
+                <div class="lookup-loading" id="pr-loading">
+                    <div class="spinner"></div>
+                    Adding up pay weeks…
+                </div>
+
+                <!-- Error -->
+                <div class="lookup-error" id="pr-error"></div>
+
+                <!-- Results -->
+                <div class="results-area" id="pr-results">
+                    <div class="tc-results-header">
+                        <span class="tc-results-count" id="pr-count"></span>
+                        <span class="bs-note" id="pr-hidden" hidden>These totals leave out people you do not have access to.</span>
+                    </div>
+                    <div class="tc-table-wrap pr-wrap">
+                        <table class="tc-table pr-table">
+                            <thead id="pr-head"></thead>
+                            <tbody id="pr-rows"></tbody>
+                            <tfoot id="pr-foot"></tfoot>
+                        </table>
+                    </div>
+                </div>
+
+            </div><!-- /accordion-body -->
+        </div><!-- /card -->
+        <?php endif; ?>
 
     </div><!-- /accordion -->
 </div>
@@ -2483,5 +2590,188 @@ require __DIR__ . '/../app/partials/header.php';
     loadBtn.addEventListener('click', load);
 }());
 </script>
+
+<?php if ($canSeePayroll): ?>
+<script>
+(function () {
+    'use strict';
+
+    // escHtml, apiUrl and toggleAccordion are provided by app/partials/header.php.
+
+    // ── Payroll ─────────────────────────────────────────────────────────────────
+
+    const yearEl    = document.getElementById('pr-year');
+    const loadingEl = document.getElementById('pr-loading');
+    const errorEl   = document.getElementById('pr-error');
+    const resultsEl = document.getElementById('pr-results');
+    const countEl   = document.getElementById('pr-count');
+    const hiddenEl  = document.getElementById('pr-hidden');
+    const headEl    = document.getElementById('pr-head');
+    const rowsEl    = document.getElementById('pr-rows');
+    const footEl    = document.getElementById('pr-foot');
+
+    function fmtMoney(n) {
+        return '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    // Written as Time cards and the earnings statement write hours.
+    function fmtHours(m) {
+        return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+    }
+
+    // The parts go in as local time: new Date('2026-08-01') is midnight UTC,
+    // still 31 July anywhere west of Greenwich.
+    function fmtWeek(iso) {
+        const p     = iso.split('-').map(Number);
+        const start = new Date(p[0], p[1] - 1, p[2]);
+        const end   = new Date(p[0], p[1] - 1, p[2] + 6);
+        const day   = { month: 'short', day: 'numeric' };
+        return start.toLocaleDateString(undefined, day) + ' – ' + end.toLocaleDateString(undefined, day);
+    }
+
+    function cellHtml(c, employee, week) {
+        if (!c) return '<td></td>';
+
+        const hours = '<span class="pr-sub">' + fmtHours(c.minutes) + '</span>';
+        const flag  = function (text) { return '<span class="pr-flag">' + text + '</span>'; };
+        const bare  = '<span class="pr-main">' + fmtHours(c.minutes) + '</span>';
+        let html;
+        if (c.status === 'paid') {
+            html = '<span class="pr-main">' + fmtMoney(c.amount) + '</span>' + hours;
+        } else if (c.status === 'unpaid' && c.estimate !== null) {
+            html = '<span class="pr-main">' + fmtMoney(c.estimate) + ' est.</span>' + hours + flag('Not marked paid');
+        } else if (c.status === 'unpaid') {
+            html = bare + flag('Not marked paid, no rate');
+        } else if (c.status === 'open_shift') {
+            html = bare + flag('Open shift');
+        } else if (c.status === 'not_hourly') {
+            html = bare + '<span class="pr-sub">Not paid hourly</span>';
+        } else {
+            html = '<span class="pr-sub">No hours</span>';
+        }
+
+        const flagged = c.status === 'unpaid' || c.status === 'open_shift';
+        return '<td class="tc-col-num' + (flagged ? ' pr-unpaid' : '') + '">' +
+            '<a href="timecards.php?user_id=' + employee.id + '&amp;week=' + encodeURIComponent(week) + '">' + html + '</a>' +
+            (c.status === 'unpaid' && c.estimate !== null
+                ? '<button type="button" class="pr-pay-btn" data-user="' + employee.id + '" data-week="' + escHtml(week) +
+                  '" data-amount="' + c.estimate + '" data-name="' + escHtml(employee.name) + '">Mark paid</button>'
+                : '') +
+            '</td>';
+    }
+
+    function totalHtml(t) {
+        return '<td class="tc-col-num pr-total">' +
+            '<span class="pr-main">' + fmtMoney(t.paid) + '</span>' +
+            '<span class="pr-sub">' + fmtHours(t.paid_minutes) + '</span>' +
+            (t.estimate_minutes
+                ? '<span class="pr-main pr-est">+ ' + fmtMoney(t.estimate) + ' est.</span>' +
+                  '<span class="pr-sub">' + fmtHours(t.estimate_minutes) + '</span>'
+                : '') +
+            (t.other_minutes ? '<span class="pr-sub">' + fmtHours(t.other_minutes) + ' with no amount</span>' : '') +
+            '</td>';
+    }
+
+    function render(data) {
+        yearEl.innerHTML = data.years.map(function (y) {
+            return '<option value="' + escHtml(y) + '"' + (y === data.year ? ' selected' : '') + '>' + escHtml(y) + '</option>';
+        }).join('');
+
+        const g = data.grand_total;
+        countEl.textContent = fmtMoney(g.paid) + ' paid' +
+            (g.estimate_minutes ? ' · about ' + fmtMoney(g.estimate) + ' approved but not marked paid' : '');
+        hiddenEl.hidden = !data.hidden;
+
+        if (data.weeks.length === 0) {
+            headEl.innerHTML = footEl.innerHTML = '';
+            rowsEl.innerHTML = '<tr><td style="text-align:center;color:#aaa;padding:1.5rem;">' +
+                'No approved pay weeks start in ' + escHtml(data.year) + '.</td></tr>';
+        } else {
+            headEl.innerHTML = '<tr><th>Pay week</th>' + data.employees.map(function (e) {
+                return '<th class="tc-col-num">' + escHtml(e.name) + '</th>';
+            }).join('') + '<th class="tc-col-num">Total</th></tr>';
+
+            rowsEl.innerHTML = data.weeks.map(function (w) {
+                return '<tr><td class="pr-week">' + fmtWeek(w.start) + '</td>' +
+                    w.cells.map(function (c, i) { return cellHtml(c, data.employees[i], w.start); }).join('') +
+                    totalHtml(w.total) + '</tr>';
+            }).join('');
+
+            footEl.innerHTML = '<tr><td class="pr-week">Total</td>' +
+                data.totals.map(totalHtml).join('') + totalHtml(g) + '</tr>';
+        }
+        resultsEl.classList.add('visible');
+    }
+
+    // keepTable leaves the figures up while they are fetched again, so marking
+    // a week paid does not lose the reader's place.
+    function load(keepTable) {
+        yearEl.disabled = true;
+        errorEl.classList.remove('visible');
+        if (!keepTable) {
+            resultsEl.classList.remove('visible');
+            loadingEl.classList.add('visible');
+        }
+
+        fetch(apiUrl('payroll.php' + (yearEl.value ? '?year=' + encodeURIComponent(yearEl.value) : '')))
+            .then(function (r) {
+                if (!r.ok) return r.json().then(function (d) { return Promise.reject(d.error || 'Server error'); });
+                return r.json();
+            })
+            .then(function (data) {
+                loadingEl.classList.remove('visible');
+                yearEl.disabled = false;
+                render(data);
+            })
+            .catch(function (msg) {
+                loadingEl.classList.remove('visible');
+                yearEl.disabled = false;
+                // Figures that may be out of date are worse than none.
+                resultsEl.classList.remove('visible');
+                errorEl.textContent = typeof msg === 'string' ? msg : 'Failed to load payroll.';
+                errorEl.classList.add('visible');
+            });
+    }
+
+    // Loads on opening rather than from a Load button, because the years to
+    // choose from come back with the figures.
+    document.getElementById('pr-header').addEventListener('click', function () {
+        if (document.getElementById('card-payroll').classList.contains('open')) load(false);
+    });
+
+    yearEl.addEventListener('change', function () { load(false); });
+
+    rowsEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('.pr-pay-btn');
+        if (!btn) return;
+        const d = btn.dataset;
+        if (!window.confirm('Mark ' + d.name + ' paid ' + fmtMoney(d.amount) + ' for ' + fmtWeek(d.week) +
+            '?  This cannot be undone.')) return;
+
+        yearEl.disabled = true;
+        rowsEl.querySelectorAll('.pr-pay-btn').forEach(function (b) { b.disabled = true; });
+
+        fetch(apiUrl('payroll.php'), {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': CSRF_TOKEN },
+            body: new URLSearchParams({ user_id: d.user, week: d.week, amount: d.amount }),
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (!res.ok) return Promise.reject(res.error || 'Unknown error'); })
+            .catch(function (msg) {
+                alert(typeof msg === 'string' ? msg
+                    : 'Could not tell whether that week was marked paid.  The table will reload; check it there.');
+            })
+            // After a failure too: the week may have changed, or been paid after all.
+            .then(function () { load(true); });
+    });
+
+    document.getElementById('pr-csv-btn').addEventListener('click', function (e) {
+        e.preventDefault();
+        window.location.href = apiUrl('payroll.php?format=csv' + (yearEl.value ? '&year=' + encodeURIComponent(yearEl.value) : ''));
+    });
+}());
+</script>
+<?php endif; ?>
 
 <?php require __DIR__ . '/../app/partials/footer.php'; ?>

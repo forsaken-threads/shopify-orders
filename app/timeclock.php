@@ -10,8 +10,9 @@ declare(strict_types=1);
  * clock there.
  *
  * Functions in this file are pure helpers — none of them write to the
- * database except clockIn() / clockOut(), and those compose at the very
- * top of the request layer (POST handlers in /clock.php and /timecards.php).
+ * database except clockIn() / clockOut() / markWeekPaid(), and those compose
+ * at the very top of the request layer (POST handlers in /clock.php,
+ * /timecards.php and /api/payroll.php).
  */
 
 require_once __DIR__ . '/db.php';
@@ -267,4 +268,86 @@ function clockOut(PDO $db, int $userId): void
          SET clock_out = datetime('now')
          WHERE user_id = ? AND clock_out IS NULL"
     )->execute([$userId]);
+}
+
+/**
+ * Mark an approved week paid, recording hours times the rate in effect as
+ * amount_paid.  Returns null on success, or why it was refused.  Terminal: a
+ * paid week can't be re-opened or paid again.
+ *
+ * Caller must have checked the hierarchy guard against $target, a users row
+ * with id, username, name and preferences.  $expectedAmount is the figure the
+ * operator was shown, for a page that may have been open a while; a week whose
+ * hours or rate have changed since is refused rather than paid a different sum.
+ */
+function markWeekPaid(
+    PDO $db,
+    array $target,
+    string $weekStartDate,
+    int $paidBy,
+    DateTimeZone $tz,
+    ?float $expectedAmount = null
+): ?string {
+    $userId = (int) $target['id'];
+
+    if (!isUserPaidHourly($target)) {
+        return "That user isn't flagged as paid hourly.";
+    }
+
+    $stmt = $db->prepare(
+        "SELECT paid_at FROM timecard_approvals WHERE user_id = ? AND week_start_date = ?"
+    );
+    $stmt->execute([$userId, $weekStartDate]);
+    $approval = $stmt->fetch();
+    if (!$approval) {
+        return "Week isn't approved yet.";
+    }
+    if (!empty($approval['paid_at'])) {
+        return 'Week was already marked paid.';
+    }
+
+    $rate = effectiveRateFor($db, $userId, $weekStartDate);
+    if ($rate === null) {
+        return "No hourly rate is on file for the pay week of {$weekStartDate}.  Set one on the Users page first.";
+    }
+
+    $startUtc = (new DateTimeImmutable($weekStartDate . ' 00:00:00', $tz))
+        ->setTimezone(new DateTimeZone('UTC'));
+    $stmt = $db->prepare(
+        "SELECT clock_in, clock_out
+         FROM time_punches
+         WHERE user_id = ? AND clock_in >= ? AND clock_in < ?"
+    );
+    $stmt->execute([
+        $userId,
+        $startUtc->format('Y-m-d H:i:s'),
+        $startUtc->modify('+7 days')->format('Y-m-d H:i:s'),
+    ]);
+    $punches = $stmt->fetchAll();
+
+    // Only a week approved before approve refused open shifts can reach this.
+    // Paying it would make the week terminal with the shift still running.
+    foreach ($punches as $p) {
+        if ($p['clock_out'] === null) {
+            $who   = trim((string) $target['name']) !== '' ? (string) $target['name'] : (string) $target['username'];
+            $since = (new DateTimeImmutable((string) $p['clock_in']))->setTimezone($tz)->format('D, M j \a\t g:i A');
+            return "Can't mark paid — {$who} is still clocked in from {$since}.  Re-open the week, use that shift's Edit button to set a clock-out time, then approve the week again.";
+        }
+    }
+
+    $minutes = totalMinutes($punches, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+    $amount  = round($minutes / 60.0 * (float) $rate['hourly_rate'], 2);
+    if ($expectedAmount !== null && (int) round($expectedAmount * 100) !== (int) round($amount * 100)) {
+        return sprintf('Not marked paid — this week now comes to $%s.  Check it and try again.', number_format($amount, 2));
+    }
+
+    // paid_at is tested again here so two people paying at once can't both land.
+    $stmt = $db->prepare(
+        "UPDATE timecard_approvals
+            SET paid_at = datetime('now'), paid_by = ?, amount_paid = ?
+          WHERE user_id = ? AND week_start_date = ? AND paid_at IS NULL"
+    );
+    $stmt->execute([$paidBy, $amount, $userId, $weekStartDate]);
+
+    return $stmt->rowCount() === 1 ? null : 'Week was already marked paid.';
 }
