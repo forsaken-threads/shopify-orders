@@ -10,6 +10,10 @@ declare(strict_types=1);
  * it, and fulfills the order in Shopify with the tracking number.  Shopify then
  * emails the customer, and its orders/fulfilled webhook updates the order here.
  *
+ * Without a SHIPPO_API_KEY the labels are the ones Shippo posted to
+ * public/webhooks/shippo.php instead.  That is a stand-in until there is a key:
+ * a delivery that never arrived is never seen, and nothing here can tell.
+ *
  * A label it cannot act on is emailed about once, to every active admin with an
  * email on file, and looked at again on each run in case it clears up.
  *
@@ -22,8 +26,9 @@ declare(strict_types=1);
  *               email is sent.
  *
  * Requirements:
- *   - env.ini with SHIPPO_API_KEY, SHOPIFY_SHOP_DOMAIN and the SMTP_* values.
- *     A test key sees only sample labels, and is refused in production.
+ *   - env.ini with SHIPPO_API_KEY or SHIPPO_WEBHOOK_TOKEN, SHOPIFY_SHOP_DOMAIN
+ *     and the SMTP_* values.  The key is used when both are set.  A test key
+ *     sees only sample labels, and is refused in production.
  *   - shopify.ini written by install.php, holding a token Shopify granted
  *     read_ and write_merchant_managed_fulfillment_orders.  That is two steps:
  *     declare the scopes in the app's configuration in Shopify as a new version
@@ -58,11 +63,12 @@ $dryRun = count($argv) > 1;
 
 // ── Validate configuration ────────────────────────────────────────────────────
 
-if ($config['shippo_api_key'] === '') {
-    fwrite(STDERR, "Error: SHIPPO_API_KEY is empty.  Set it in env.ini.\n");
+$polling = $config['shippo_api_key'] !== '';
+if (!$polling && $config['shippo_webhook_token'] === '') {
+    fwrite(STDERR, "Error: SHIPPO_API_KEY and SHIPPO_WEBHOOK_TOKEN are both empty, so there is nowhere to get labels from.  Set one in env.ini.\n");
     exit(1);
 }
-if (isShippoTestKey($config['shippo_api_key']) && strtolower($config['app_env']) === 'production') {
+if (isShippoTestKey($config['shippo_api_key']) && !shippoWantsTestLabels($config)) {
     fwrite(STDERR, "Error: SHIPPO_API_KEY is a test key and APP_ENV is production or not set.  A sample label must never fulfill a real order.\n");
     exit(1);
 }
@@ -85,11 +91,14 @@ $recipients = scheduleAdminRecipients($db);
 $failures   = [];
 $labels     = [];
 
-// ── Labels, as Shippo has them now ────────────────────────────────────────────
+// ── Labels ────────────────────────────────────────────────────────────────────
 
 try {
     requireFulfillmentScope($config);
-    $labels = shippoRecentLabels($config['shippo_api_key'], new DateTimeImmutable('-3 days'));
+    $since  = new DateTimeImmutable('-3 days');
+    $labels = $polling
+        ? shippoRecentLabels($config['shippo_api_key'], $since)
+        : shippoStoredLabels($db, $since, shippoWantsTestLabels($config));
 } catch (UpstreamFailure $e) {
     $failures[] = $e->getMessage();
     $say($e->getMessage());
@@ -167,9 +176,10 @@ if ($recipients === []) {
 }
 
 $say(sprintf(
-    '%s%d labels checked; orders %s: %d, labels needing a person: %d, emails sent: %d, not sent: %d, failures: %d.',
+    '%s%d labels checked, from %s; orders %s: %d, labels needing a person: %d, emails sent: %d, not sent: %d, failures: %d.',
     $dryRun ? 'Dry run, nothing written.  ' : '',
     count($labels),
+    $polling ? 'the Shippo API' : 'the Shippo webhook',
     $dryRun ? 'that would be fulfilled' : 'fulfilled',
     $fulfilled,
     $needPerson,

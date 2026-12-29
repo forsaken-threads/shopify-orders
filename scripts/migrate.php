@@ -644,4 +644,23 @@ $pdo->exec(<<<'SQL'
     );
 SQL);
 
+// ── Shippo webhook labels ────────────────────────────────────────────────────
+//
+// Labels as public/webhooks/shippo.php was sent them, for the script above to
+// read while there is no SHIPPO_API_KEY.  label is the JSON it reads, less the
+// fields it does not.
+//
+// Both times are UTC with milliseconds, 'YYYY-MM-DD HH:MM:SS.mmm', unlike every
+// other timestamp here: a label can be queued and paid for inside one second,
+// and object_updated is what says which came last.
+
+$pdo->exec(<<<'SQL'
+    CREATE TABLE IF NOT EXISTS shippo_webhook_labels (
+        transaction_id TEXT PRIMARY KEY,
+        object_created TEXT NOT NULL,
+        object_updated TEXT NOT NULL,
+        label          TEXT NOT NULL
+    );
+SQL);
+
 echo "Migration complete.\n";

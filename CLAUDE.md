@@ -279,7 +279,7 @@ app/
   password-reset.php  reset-email generation + token consumption
   timeclock.php       pay-week helpers, rate lookup, snap helpers
   schedule.php        regular weeks, day changes, admin change emails
-  shippo.php          Shippo API client: recent labels and their carrier
+  shippo.php          Shippo labels, from its API or its webhook
   shippo-fulfillment.php  Shopify fulfillment from a Shippo label + emails
   shopify.php         Shopify admin API client
   webhook.php         HMAC check + log line shared by the webhook receivers
@@ -291,7 +291,7 @@ app/
 public/                every URL maps to a file here
   auth.php            requireLogin / findUserByCredentials
   api/                JSON endpoints
-  webhooks/           Shopify webhook receivers
+  webhooks/           Shopify and Shippo webhook receivers
 scripts/
   migrate.php         schema (idempotent — re-runnable in prod)
   add-user.php        interactive user-creation CLI
