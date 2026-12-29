@@ -18,6 +18,19 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.40.0',
+        'date'    => '2026-12-29',
+        'title'   => 'Buying a label in Shippo fulfills the order',
+        'notes'   => [
+            'When you buy a label in Shippo, Cent Notes now marks that order fulfilled in Shopify within about five minutes.  It adds the tracking number, and Shopify sends the customer the usual shipping email.  Buy and print labels exactly as you do now; there is no need to fulfill the order by hand.',
+            'If a label cannot be matched to an order, or its order is on hold, cancelled or already fulfilled with another tracking number, admins get one email saying what to do about it.',
+            'Voiding a label does not undo this.  If its order was already fulfilled, the customer has been emailed the old tracking number.  After you buy the replacement label, change the tracking number on the order in Shopify yourself.',
+            'If you buy a second label for an order that is already fulfilled, add its tracking number in Shopify yourself.  The email about it reminds you.',
+            'If an order is still unfulfilled fifteen minutes after you bought its label, and no email has come about it, fulfill it by hand and let Keith know.',
+            'Deploy: turn off Shippo\'s own setting that marks orders fulfilled in Shopify, then run sudo scripts/publish-artifacts.sh.',
+        ],
+    ],
+    [
         'version' => '1.39.0',
         'date'    => '2026-12-25',
         'title'   => 'The order label says UPS or USPS',
