@@ -122,6 +122,31 @@ require __DIR__ . '/../app/partials/header.php';
         overflow: auto;
     }
 
+    /* ── Logs ── */
+    .lv-select {
+        padding: .5rem .75rem;
+        border: 1px solid #d1d5db;
+        border-radius: 7px;
+        background: #fff;
+        font-size: .85rem;
+        font-family: inherit;
+        max-width: 100%;
+    }
+
+    .lv-text {
+        margin-top: .75rem;
+        padding: .8rem 1rem;
+        background: #1a1a2e;
+        color: #e2e8f0;
+        border-radius: 6px;
+        font-size: .75rem;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        height: 60vh;
+        overflow: auto;
+    }
+
     @media (max-width: 700px) {
         .tools-wrap { padding: 1rem; }
         .pc-step { grid-template-columns: 1fr auto; }
@@ -183,6 +208,53 @@ require __DIR__ . '/../app/partials/header.php';
 
                 <!-- Results -->
                 <ul class="pc-steps" id="pc-steps"></ul>
+
+            </div><!-- /accordion-body -->
+        </div><!-- /card -->
+
+        <!-- ── Card 2: Logs ── -->
+        <div class="accordion-card" id="card-logs">
+            <div class="accordion-header" id="lv-header" role="button" aria-expanded="false"
+                 aria-controls="body-logs"
+                 onclick="toggleAccordion('card-logs')">
+                <div class="accordion-header-icon">
+                    <!-- document icon -->
+                    <svg viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="8" y1="13" x2="16" y2="13"/>
+                        <line x1="8" y1="17" x2="16" y2="17"/>
+                    </svg>
+                </div>
+                <div class="accordion-header-text">
+                    <h2>Logs</h2>
+                    <p>Read what the sync jobs, webhooks and label printing have logged.</p>
+                </div>
+                <div class="accordion-chevron">
+                    <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+            </div>
+
+            <div class="accordion-body" id="body-logs">
+
+                <div class="tool-controls">
+                    <select class="lv-select" id="lv-select" aria-label="Log"></select>
+                    <button type="button" class="tool-btn secondary" id="lv-oldest" disabled>Oldest</button>
+                    <button type="button" class="tool-btn secondary" id="lv-older" disabled>Older</button>
+                    <button type="button" class="tool-btn secondary" id="lv-newer" disabled>Newer</button>
+                    <button type="button" class="tool-btn secondary" id="lv-newest" disabled>Newest</button>
+                </div>
+                <p class="tool-note">
+                    Compressed logs are not listed.  Times inside a log are as it wrote them, which
+                    may not be local time.
+                </p>
+
+                <!-- Error -->
+                <div class="tool-error" id="lv-error"></div>
+
+                <!-- Page -->
+                <p class="tool-note" id="lv-status" aria-live="polite"></p>
+                <pre class="lv-text" id="lv-text" tabindex="0" hidden></pre>
 
             </div><!-- /accordion-body -->
         </div><!-- /card -->
@@ -273,6 +345,113 @@ require __DIR__ . '/../app/partials/header.php';
             })
             .catch(function (msg) { fail(msg, 'Failed to print the test label.'); });
     });
+
+    // ── Logs ────────────────────────────────────────────────────────────────────
+
+    const logSelect = document.getElementById('lv-select');
+    const logError  = document.getElementById('lv-error');
+    const logStatus = document.getElementById('lv-status');
+    const logText   = document.getElementById('lv-text');
+    const oldestBtn = document.getElementById('lv-oldest');
+    const olderBtn  = document.getElementById('lv-older');
+    const newerBtn  = document.getElementById('lv-newer');
+    const newestBtn = document.getElementById('lv-newest');
+
+    let logPage = null;
+
+    function fmtSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    function setLogControls(busy) {
+        logSelect.disabled = busy;
+        oldestBtn.disabled = olderBtn.disabled = busy || !logPage || logPage.start === 0;
+        newerBtn.disabled  = busy || !logPage || logPage.end >= logPage.size;
+        // Stays on at the end of the file, where it fetches lines written since.
+        newestBtn.disabled = busy || !logPage;
+    }
+
+    function beginLogs() {
+        logError.classList.remove('visible');
+        logStatus.textContent = 'Loading…';
+        setLogControls(true);
+    }
+
+    function failLogs(msg, fallback) {
+        logPage = null;
+        logText.hidden = true;
+        logStatus.textContent = '';
+        logError.textContent = typeof msg === 'string' ? msg : fallback;
+        logError.classList.add('visible');
+        setLogControls(false);
+    }
+
+    function loadLogList() {
+        const chosen = logSelect.value;
+        beginLogs();
+        fetch(apiUrl('logs.php'))
+            .then(readJson)
+            .then(function (data) {
+                logSelect.innerHTML = '<option value="">Choose a log…</option>' + data.logs.map(function (l) {
+                    return '<option value="' + escHtml(l.name) + '"' + (l.readable ? '' : ' disabled') + '>' +
+                        escHtml(l.name + ' - ' + fmtSize(l.size) + ' - ' + fmtDate(l.modified) +
+                            (l.readable ? '' : ' - no permission to read it')) + '</option>';
+                }).join('');
+                logSelect.value = data.logs.some(function (l) { return l.name === chosen && l.readable; }) ? chosen : '';
+                if (logSelect.value) {
+                    loadLogPage('', true);
+                    return;
+                }
+                logPage = null;
+                logText.hidden = true;
+                logStatus.textContent = data.logs.length ? '' : 'There are no logs yet.';
+                setLogControls(false);
+            })
+            .catch(function (msg) { failLogs(msg, 'Failed to list the logs.'); });
+    }
+
+    function loadLogPage(position, scrollToEnd) {
+        beginLogs();
+        fetch(apiUrl('logs.php') + '?file=' + encodeURIComponent(logSelect.value) + position)
+            .then(readJson)
+            .then(function (data) {
+                logPage = data;
+                // textContent, because innerHTML would drop a page's leading blank line.
+                logText.textContent = data.text;
+                logText.hidden = data.size === 0;
+                logText.scrollTop = scrollToEnd || data.past_end ? logText.scrollHeight : 0;
+                logStatus.textContent =
+                    (data.past_end ? 'This log was rotated while you were reading it, so these are its newest lines.  ' : '') +
+                    (data.size === 0 ? 'This log is empty.'
+                        : 'Showing ' + fmtSize(data.end - data.start) + ' of ' + fmtSize(data.size) +
+                          (data.start === 0 && data.end >= data.size ? ', the whole log.'
+                              : data.end >= data.size ? ', the newest lines.'
+                              : data.start === 0 ? ', the oldest lines.'
+                              : ', ending ' + (data.end / data.size * 100).toFixed(1) + '% of the way through.'));
+                setLogControls(false);
+            })
+            .catch(function (msg) { failLogs(msg, 'Failed to read the log.'); });
+    }
+
+    document.getElementById('lv-header').addEventListener('click', function () {
+        if (document.getElementById('card-logs').classList.contains('open')) loadLogList();
+    });
+
+    logSelect.addEventListener('change', function () {
+        if (logSelect.value) { loadLogPage('', true); return; }
+        logPage = null;
+        logText.hidden = true;
+        logStatus.textContent = '';
+        logError.classList.remove('visible');
+        setLogControls(false);
+    });
+
+    oldestBtn.addEventListener('click', function () { loadLogPage('&after=0', false); });
+    olderBtn.addEventListener('click',  function () { loadLogPage('&before=' + logPage.start, true); });
+    newerBtn.addEventListener('click',  function () { loadLogPage('&after=' + logPage.end, false); });
+    newestBtn.addEventListener('click', function () { loadLogPage('', true); });
 }());
 </script>
 
