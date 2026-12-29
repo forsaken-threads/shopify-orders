@@ -18,6 +18,17 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.41.0',
+        'date'    => '2026-12-29',
+        'title'   => 'Payroll report',
+        'notes'   => [
+            'Reports has a new Payroll card.  Pick a year to see what each employee was paid for each pay week, with the hours, and totals for every week and every person.  Click a week to open it on Time cards.',
+            'Weeks that are approved but not marked paid are highlighted, with an estimate from the hours and rate.  Estimates are totalled separately and never added to what was paid.',
+            'You can mark a highlighted week paid right there with its Mark paid button, and the table updates.  As on Time cards, this cannot be undone.',
+            'Download CSV gives you the same year as a spreadsheet, one line per employee per week.',
+        ],
+    ],
+    [
         'version' => '1.40.0',
         'date'    => '2026-12-29',
         'title'   => 'Buying a label in Shippo fulfills the order',
