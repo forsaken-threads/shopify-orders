@@ -279,6 +279,8 @@ app/
   password-reset.php  reset-email generation + token consumption
   timeclock.php       pay-week helpers, rate lookup, snap helpers
   schedule.php        regular weeks, day changes, admin change emails
+  shippo.php          Shippo API client: recent labels and their carrier
+  shippo-fulfillment.php  Shopify fulfillment from a Shippo label + emails
   shopify.php         Shopify admin API client
   webhook.php         HMAC check + log line shared by the webhook receivers
   mailer.php          PHPMailer wrapper
@@ -296,6 +298,7 @@ scripts/
   sync-products.php   refresh local product cache from Shopify
   sync-paid-orders.php  backfill paid orders missed by webhook
   sync-disputes.php   re-check disputes, send owed alerts and reminders
+  fulfill-shippo-labels.php  fulfill Shopify orders from Shippo labels
   publish-artifacts.sh  install cron / logrotate / vhost on carmarthen
 .deployment/          local-development image only — not production
 .local-development/   docker-compose.yml + .env.defaults for ./do

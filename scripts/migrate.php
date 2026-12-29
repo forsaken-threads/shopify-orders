@@ -613,4 +613,35 @@ $pdo->exec(<<<'SQL'
     );
 SQL);
 
+// ── Shippo labels ────────────────────────────────────────────────────────────
+//
+// What scripts/fulfill-shippo-labels.php made of each label bought in Shippo,
+// keyed on Shippo's id for the purchase.  An outcome of 'fulfilled' or
+// 'already_fulfilled' is final; any other is looked at again on every run while
+// the label is recent.  reported_outcome is the one the last email was about,
+// so a label is emailed about again only when its outcome changes.
+//
+// This is not what prevents a second fulfillment.  The script asks Shopify
+// every time, because a request that timed out may still have gone through.
+//
+// shippo_run_health is one row: the last run in which Shippo and Shopify both
+// answered, and when the email about there not being one went out.
+
+$pdo->exec(<<<'SQL'
+    CREATE TABLE IF NOT EXISTS shippo_labels (
+        transaction_id   TEXT PRIMARY KEY,
+        order_name       TEXT,
+        tracking_number  TEXT NOT NULL,
+        outcome          TEXT NOT NULL,
+        outcome_at       TEXT NOT NULL DEFAULT (datetime('now')),
+        reported_outcome TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS shippo_run_health (
+        id                 INTEGER PRIMARY KEY CHECK (id = 1),
+        last_clean_at      TEXT NOT NULL,
+        failure_emailed_at TEXT
+    );
+SQL);
+
 echo "Migration complete.\n";

@@ -40,11 +40,12 @@ $iniPath    = $config['shopify_ini_path'];
 // read_shopify_payments_disputes for the dispute alerts in app/disputes.php,
 // and write_products and write_files for the photo standard on /photos.php:
 // adding and reordering a product's photos, and attaching or detaching the
-// shared samples file.  Shopify grants a scope only once the app's own
-// configuration in Shopify declares it, so adding one here also needs a new
-// app version released and installed there.  Consent alone issues a token
+// shared samples file.  The two merchant_managed_fulfillment_orders scopes are
+// for scripts/fulfill-shippo-labels.php.  Shopify grants a scope only once the
+// app's own configuration in Shopify declares it, so adding one here also needs
+// a new app version released and installed there.  Consent alone issues a token
 // without it.
-$scopes = ['read_products', 'write_products', 'write_files', 'read_orders', 'write_inventory', 'read_shopify_payments_disputes'];
+$scopes = ['read_products', 'write_products', 'write_files', 'read_orders', 'write_inventory', 'read_shopify_payments_disputes', 'read_merchant_managed_fulfillment_orders', 'write_merchant_managed_fulfillment_orders'];
 
 if ($apiKey === '' || $apiSecret === '' || $shopDomain === '') {
     http_response_code(500);
