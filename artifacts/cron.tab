@@ -27,6 +27,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 # retries an alert email that failed, and sends the morning reminder.
 */15 * * * *   redrover  docker exec php84-web-1 php utility/scripts/sync-disputes.php >> /home/redrover/environments/php84/src/utility/logs/sync-disputes.log 2>&1
 
+# Shippo labels — every 5 minutes.  Fulfills the Shopify order each new label was
+# bought for, which emails the customer.
+*/5 * * * *   redrover  docker exec php84-web-1 php utility/scripts/fulfill-shippo-labels.php >> /home/redrover/environments/php84/src/utility/logs/fulfill-shippo-labels.log 2>&1
+
 # Print route sync — every minute, so a WAN failover needs no second step here.
 # Copies the host's /etc/backup-route into the app directory, where the
 # containerised app can read it; silent unless the route actually changed.
