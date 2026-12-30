@@ -623,7 +623,17 @@ require __DIR__ . '/../app/partials/header.php';
     .pr-main { display: block; font-weight: 600; color: #1a1a2e; }
     .pr-sub  { display: block; font-size: .75rem; color: #888; margin-top: .1rem; }
     .pr-flag { display: block; font-size: .75rem; font-weight: 600; color: #92400e; margin-top: .1rem; }
-    .pr-pay-btn {
+    .pr-warning {
+        margin-bottom: 1rem;
+        padding: .7rem .9rem;
+        font-size: .875rem;
+        color: #92400e;
+        background: #fffbeb;
+        border: 1px solid #fcd34d;
+        border-radius: 6px;
+    }
+    .pr-warning[hidden] { display: none; }
+    .pr-action-btn {
         margin-top: .3rem;
         padding: .15rem .55rem;
         font-size: .75rem;
@@ -635,8 +645,8 @@ require __DIR__ . '/../app/partials/header.php';
         border-radius: 5px;
         cursor: pointer;
     }
-    .pr-pay-btn:hover { border-color: #1a1a2e; }
-    .pr-pay-btn:disabled { opacity: .5; cursor: default; }
+    .pr-action-btn:hover { border-color: #1a1a2e; }
+    .pr-action-btn:disabled { opacity: .5; cursor: default; }
     .pr-table td.pr-unpaid { background: #fffbeb; }
     .pr-table .pr-unpaid .pr-main,
     .pr-main.pr-est { color: #92400e; font-style: italic; }
@@ -1329,7 +1339,7 @@ require __DIR__ . '/../app/partials/header.php';
                 </div>
                 <div class="accordion-header-text">
                     <h2>Payroll</h2>
-                    <p>What each employee was paid for each pay week of a year, and approved weeks not marked paid yet.</p>
+                    <p>What each employee was paid for each pay week of a year, and finished weeks still to be approved or marked paid.</p>
                 </div>
                 <div class="accordion-chevron">
                     <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
@@ -1346,8 +1356,9 @@ require __DIR__ . '/../app/partials/header.php';
 
                 <p class="tc-mode-note">
                     Paid amounts are what was recorded when the week was marked paid.  Estimates use
-                    the week's hours and rate, and are never added to the paid totals.  Weeks not
-                    approved yet are left out.
+                    the week's hours and rate, and are never added to the paid totals.  Finished
+                    weeks nobody has approved are totalled on their own.  The current week is left
+                    out unless it is already approved.
                 </p>
 
                 <!-- Loading -->
@@ -1361,9 +1372,10 @@ require __DIR__ . '/../app/partials/header.php';
 
                 <!-- Results -->
                 <div class="results-area" id="pr-results">
+                    <p class="pr-warning" id="pr-warning" hidden></p>
                     <div class="tc-results-header">
                         <span class="tc-results-count" id="pr-count"></span>
-                        <span class="bs-note" id="pr-hidden" hidden>These totals leave out people you do not have access to.</span>
+                        <span class="bs-note" id="pr-hidden" hidden>This report leaves out people you do not have access to.</span>
                     </div>
                     <div class="tc-table-wrap pr-wrap">
                         <table class="tc-table pr-table">
@@ -2606,6 +2618,7 @@ require __DIR__ . '/../app/partials/header.php';
     const resultsEl = document.getElementById('pr-results');
     const countEl   = document.getElementById('pr-count');
     const hiddenEl  = document.getElementById('pr-hidden');
+    const warningEl = document.getElementById('pr-warning');
     const headEl    = document.getElementById('pr-head');
     const rowsEl    = document.getElementById('pr-rows');
     const footEl    = document.getElementById('pr-foot');
@@ -2629,6 +2642,14 @@ require __DIR__ . '/../app/partials/header.php';
         return start.toLocaleDateString(undefined, day) + ' – ' + end.toLocaleDateString(undefined, day);
     }
 
+    // shown is the figure in the cell, sent back so the server can refuse if it
+    // has changed since: minutes to approve, the estimate to mark paid.
+    function actionButton(action, label, shown, employee, week) {
+        return '<button type="button" class="pr-action-btn" data-action="' + action + '" data-shown="' + shown +
+            '" data-user="' + employee.id + '" data-week="' + escHtml(week) +
+            '" data-name="' + escHtml(employee.name) + '">' + label + '</button>';
+    }
+
     function cellHtml(c, employee, week) {
         if (!c) return '<td></td>';
 
@@ -2639,9 +2660,9 @@ require __DIR__ . '/../app/partials/header.php';
         if (c.status === 'paid') {
             html = '<span class="pr-main">' + fmtMoney(c.amount) + '</span>' + hours;
         } else if (c.status === 'unpaid' && c.estimate !== null) {
-            html = '<span class="pr-main">' + fmtMoney(c.estimate) + ' est.</span>' + hours + flag('Not marked paid');
+            html = '<span class="pr-main">' + fmtMoney(c.estimate) + ' est.</span>' + hours + (c.approved ? flag('Not marked paid') : '');
         } else if (c.status === 'unpaid') {
-            html = bare + flag('Not marked paid, no rate');
+            html = bare + flag(c.approved ? 'Not marked paid, no rate' : 'No rate');
         } else if (c.status === 'open_shift') {
             html = bare + flag('Open shift');
         } else if (c.status === 'not_hourly') {
@@ -2650,14 +2671,20 @@ require __DIR__ . '/../app/partials/header.php';
             html = '<span class="pr-sub">No hours</span>';
         }
 
-        const flagged = c.status === 'unpaid' || c.status === 'open_shift';
+        if (!c.approved) html += flag('Not approved');
+
+        // An open shift gets no button: it has to be closed on Time cards first.
+        let button = '';
+        if (!c.approved && c.status !== 'open_shift') {
+            button = actionButton('approve', 'Approve', c.minutes, employee, week);
+        } else if (c.approved && c.status === 'unpaid' && c.estimate !== null) {
+            button = actionButton('mark_paid', 'Mark paid', c.estimate, employee, week);
+        }
+
+        const flagged = !c.approved || c.status === 'unpaid' || c.status === 'open_shift';
         return '<td class="tc-col-num' + (flagged ? ' pr-unpaid' : '') + '">' +
             '<a href="timecards.php?user_id=' + employee.id + '&amp;week=' + encodeURIComponent(week) + '">' + html + '</a>' +
-            (c.status === 'unpaid' && c.estimate !== null
-                ? '<button type="button" class="pr-pay-btn" data-user="' + employee.id + '" data-week="' + escHtml(week) +
-                  '" data-amount="' + c.estimate + '" data-name="' + escHtml(employee.name) + '">Mark paid</button>'
-                : '') +
-            '</td>';
+            button + '</td>';
     }
 
     function totalHtml(t) {
@@ -2669,6 +2696,13 @@ require __DIR__ . '/../app/partials/header.php';
                   '<span class="pr-sub">' + fmtHours(t.estimate_minutes) + '</span>'
                 : '') +
             (t.other_minutes ? '<span class="pr-sub">' + fmtHours(t.other_minutes) + ' with no amount</span>' : '') +
+            (t.unapproved_minutes
+                ? '<span class="pr-main pr-est">+ ' + fmtMoney(t.unapproved) + ' est. not approved</span>' +
+                  '<span class="pr-sub">' + fmtHours(t.unapproved_minutes) + '</span>'
+                : '') +
+            (t.unapproved_other_minutes
+                ? '<span class="pr-sub">' + fmtHours(t.unapproved_other_minutes) + ' not approved, with no amount</span>'
+                : '') +
             '</td>';
     }
 
@@ -2679,13 +2713,22 @@ require __DIR__ . '/../app/partials/header.php';
 
         const g = data.grand_total;
         countEl.textContent = fmtMoney(g.paid) + ' paid' +
-            (g.estimate_minutes ? ' · about ' + fmtMoney(g.estimate) + ' approved but not marked paid' : '');
+            (g.estimate_minutes ? ' · about ' + fmtMoney(g.estimate) + ' approved but not marked paid' : '') +
+            (g.unapproved_minutes ? ' · about ' + fmtMoney(g.unapproved) + ' not approved' : '');
         hiddenEl.hidden = !data.hidden;
+
+        // Counted per person, since each is approved separately.
+        const waiting = data.unapproved.reduce(function (n, u) { return n + u.count; }, 0);
+        warningEl.hidden = waiting === 0;
+        warningEl.textContent = (waiting === 1
+            ? '1 time card for a finished pay week has hours but was never approved: '
+            : waiting + ' time cards for finished pay weeks have hours but were never approved: ') +
+            data.unapproved.map(function (u) { return u.count + ' in ' + u.year; }).join(', ') + '.';
 
         if (data.weeks.length === 0) {
             headEl.innerHTML = footEl.innerHTML = '';
             rowsEl.innerHTML = '<tr><td style="text-align:center;color:#aaa;padding:1.5rem;">' +
-                'No approved pay weeks start in ' + escHtml(data.year) + '.</td></tr>';
+                'No approved or finished pay weeks with hours start in ' + escHtml(data.year) + '.</td></tr>';
         } else {
             headEl.innerHTML = '<tr><th>Pay week</th>' + data.employees.map(function (e) {
                 return '<th class="tc-col-num">' + escHtml(e.name) + '</th>';
@@ -2703,8 +2746,8 @@ require __DIR__ . '/../app/partials/header.php';
         resultsEl.classList.add('visible');
     }
 
-    // keepTable leaves the figures up while they are fetched again, so marking
-    // a week paid does not lose the reader's place.
+    // keepTable leaves the figures up while they are fetched again, so approving
+    // a week or marking it paid does not lose the reader's place.
     function load(keepTable) {
         yearEl.disabled = true;
         errorEl.classList.remove('visible');
@@ -2742,25 +2785,31 @@ require __DIR__ . '/../app/partials/header.php';
     yearEl.addEventListener('change', function () { load(false); });
 
     rowsEl.addEventListener('click', function (e) {
-        const btn = e.target.closest('.pr-pay-btn');
+        const btn = e.target.closest('.pr-action-btn');
         if (!btn) return;
-        const d = btn.dataset;
-        if (!window.confirm('Mark ' + d.name + ' paid ' + fmtMoney(d.amount) + ' for ' + fmtWeek(d.week) +
-            '?  This cannot be undone.')) return;
+        const d       = btn.dataset;
+        const approve = d.action === 'approve';
+        if (!window.confirm(approve
+            ? 'Approve ' + fmtHours(Number(d.shown)) + ' for ' + d.name + ', ' + fmtWeek(d.week) +
+              ', and lock the week from further edits?'
+            : 'Mark ' + d.name + ' paid ' + fmtMoney(d.shown) + ' for ' + fmtWeek(d.week) +
+              '?  This cannot be undone.')) return;
 
         yearEl.disabled = true;
-        rowsEl.querySelectorAll('.pr-pay-btn').forEach(function (b) { b.disabled = true; });
+        rowsEl.querySelectorAll('.pr-action-btn').forEach(function (b) { b.disabled = true; });
 
         fetch(apiUrl('payroll.php'), {
             method: 'POST',
             headers: { 'X-CSRF-Token': CSRF_TOKEN },
-            body: new URLSearchParams({ user_id: d.user, week: d.week, amount: d.amount }),
+            body: new URLSearchParams({
+                action: d.action, user_id: d.user, week: d.week, [approve ? 'minutes' : 'amount']: d.shown,
+            }),
         })
             .then(function (r) { return r.json(); })
             .then(function (res) { if (!res.ok) return Promise.reject(res.error || 'Unknown error'); })
             .catch(function (msg) {
                 alert(typeof msg === 'string' ? msg
-                    : 'Could not tell whether that week was marked paid.  The table will reload; check it there.');
+                    : 'Could not tell whether that week was ' + (approve ? 'approved' : 'marked paid') + '.  The table will reload; check it there.');
             })
             // After a failure too: the week may have changed, or been paid after all.
             .then(function () { load(true); });

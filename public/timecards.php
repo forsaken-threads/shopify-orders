@@ -83,36 +83,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($weekDate === '') {
                 $error = 'Missing week.';
             } else {
-                // clock.php refuses a clock-out in an approved week and the
-                // punch editor refuses to touch one, so approving over an
-                // open shift leaves nobody able to close it.
-                $wStartUtc = (new DateTimeImmutable($weekDate . ' 00:00:00', $tz))
-                    ->setTimezone(new DateTimeZone('UTC'));
-                $wEndUtc   = $wStartUtc->modify('+7 days');
-                $stmt = $db->prepare(
-                    "SELECT clock_in FROM time_punches
-                     WHERE user_id = ? AND clock_out IS NULL AND clock_in >= ? AND clock_in < ?
-                     LIMIT 1"
-                );
-                $stmt->execute([
-                    (int) $target['id'],
-                    $wStartUtc->format('Y-m-d H:i:s'),
-                    $wEndUtc->format('Y-m-d H:i:s'),
-                ]);
-                $openIn = $stmt->fetchColumn();
-
-                if ($openIn !== false) {
-                    $who   = trim((string) $target['name']) !== '' ? (string) $target['name'] : (string) $target['username'];
-                    $since = (new DateTimeImmutable((string) $openIn))->setTimezone($tz)->format('D, M j \a\t g:i A');
-                    $error = "Can't approve — {$who} is still clocked in from {$since}.  Close that shift first: use its Edit button to set a clock-out time.";
+                $approveError = approveWeek($db, $target, $weekDate, (int) $me['id'], $tz);
+                if ($approveError !== null) {
+                    $error = $approveError;
                 } else {
-                    // Idempotent via UNIQUE(user_id, week_start_date).  IGNORE
-                    // is safer than checking-then-inserting under a race.
-                    $db->prepare(
-                        "INSERT OR IGNORE INTO timecard_approvals
-                           (user_id, week_start_date, approved_by, approved_at)
-                           VALUES (?, ?, ?, datetime('now'))"
-                    )->execute([(int) $target['id'], $weekDate, (int) $me['id']]);
                     $notice = 'Week approved.';
                 }
             }

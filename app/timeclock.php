@@ -10,9 +10,9 @@ declare(strict_types=1);
  * clock there.
  *
  * Functions in this file are pure helpers — none of them write to the
- * database except clockIn() / clockOut() / markWeekPaid(), and those compose
- * at the very top of the request layer (POST handlers in /clock.php,
- * /timecards.php and /api/payroll.php).
+ * database except clockIn() / clockOut() / approveWeek() / markWeekPaid(), and
+ * those compose at the very top of the request layer (POST handlers in
+ * /clock.php, /timecards.php and /api/payroll.php).
  */
 
 require_once __DIR__ . '/db.php';
@@ -268,6 +268,66 @@ function clockOut(PDO $db, int $userId): void
          SET clock_out = datetime('now')
          WHERE user_id = ? AND clock_out IS NULL"
     )->execute([$userId]);
+}
+
+/**
+ * Approve a week, which locks its shifts.  Returns null on success, or why it
+ * was refused.  Approving a week that already is approved changes nothing and
+ * succeeds.
+ *
+ * Caller must have checked the hierarchy guard against $target, a users row
+ * with id, username and name.  $weekStartDate must be a pay-week start, which
+ * is not checked here.  $expectedMinutes is the total the operator was shown, for a page that may
+ * have been open a while; a week whose hours have changed since is refused.
+ */
+function approveWeek(
+    PDO $db,
+    array $target,
+    string $weekStartDate,
+    int $approvedBy,
+    DateTimeZone $tz,
+    ?int $expectedMinutes = null
+): ?string {
+    $userId   = (int) $target['id'];
+    $startUtc = (new DateTimeImmutable($weekStartDate . ' 00:00:00', $tz))
+        ->setTimezone(new DateTimeZone('UTC'));
+    $stmt = $db->prepare(
+        "SELECT clock_in, clock_out
+         FROM time_punches
+         WHERE user_id = ? AND clock_in >= ? AND clock_in < ?"
+    );
+    $stmt->execute([
+        $userId,
+        $startUtc->format('Y-m-d H:i:s'),
+        $startUtc->modify('+7 days')->format('Y-m-d H:i:s'),
+    ]);
+    $punches = $stmt->fetchAll();
+
+    // clock.php refuses a clock-out in an approved week and the punch editor
+    // refuses to touch one, so approving over an open shift leaves nobody able
+    // to close it.
+    foreach ($punches as $p) {
+        if ($p['clock_out'] === null) {
+            $who   = trim((string) $target['name']) !== '' ? (string) $target['name'] : (string) $target['username'];
+            $since = (new DateTimeImmutable((string) $p['clock_in']))->setTimezone($tz)->format('D, M j \a\t g:i A');
+            return "Can't approve — {$who} is still clocked in from {$since}.  Close that shift first: use its Edit button to set a clock-out time.";
+        }
+    }
+
+    $minutes = totalMinutes($punches, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+    if ($expectedMinutes !== null && $expectedMinutes !== $minutes) {
+        return sprintf('Not approved — this week now comes to %s.  Check it and try again.', formatHours($minutes));
+    }
+
+    // Idempotent via UNIQUE(user_id, week_start_date).  IGNORE is safer than
+    // checking-then-inserting under a race.
+    $db->prepare(
+        "INSERT OR IGNORE INTO timecard_approvals
+           (user_id, week_start_date, approved_by, approved_at)
+           VALUES (?, ?, ?, datetime('now'))"
+    )->execute([$userId, $weekStartDate, $approvedBy]);
+
+    return null;
 }
 
 /**
