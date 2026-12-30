@@ -18,6 +18,18 @@ declare(strict_types=1);
 
 return [
     [
+        'version' => '1.42.0',
+        'date'    => '2026-12-30',
+        'title'   => 'Payroll report shows weeks never approved',
+        'notes'   => [
+            'The Payroll report now warns you when a finished pay week has hours but was never approved.  The warning covers every year, not only the one you picked.',
+            'Those weeks are in the table too, marked Not approved, with their hours and an estimate where there is a rate.  Their estimates have a total of their own, apart from what was paid and what is approved but not marked paid.',
+            'You can approve a week right there with its Approve button, and then mark it paid.  Click the week first if you want to look over its shifts on Time cards, where you can also re-open it until it is marked paid.',
+            'A week with a shift still open has no Approve button.  Click it to open Time cards and set the clock-out time first.',
+            'Download CSV includes these weeks, with Not approved in the Status column.',
+        ],
+    ],
+    [
         'version' => '1.41.0',
         'date'    => '2026-12-29',
         'title'   => 'Payroll report',
